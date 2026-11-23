@@ -12,7 +12,7 @@ Stem_mantra/
 │   ├── prisma/          # schema.prisma + migrations
 │   └── src/             # modules: auth, gallery, clients, testimonials, blog, enquiries, uploads, media
 ├── frontend/            # Next.js 14 (App Router, Tailwind): public site + /login + /admin
-├── deploy/              # nginx server block, VPS deploy script
+├── deploy/              # nginx config, zero-downtime deploy script, backup script
 ├── Dockerfile           # one production image: backend + built frontend
 ├── docker-compose.yml   # runs on the VPS (pulls the image from GHCR)
 └── .github/workflows/   # ci.yml, deploy.yml
@@ -60,14 +60,30 @@ CI fails if the schema has changes that no migration covers.
 
 Push to `main` → **CI** (backend: type-check, build, migrations; frontend: type-check, lint,
 build) → **image built and pushed** to `ghcr.io/arya4546/stem_mantra` → **SSH to the VPS** →
-`deploy/deploy.sh` (pull, restart, wait for the health check; it prints the logs and fails if
-the container doesn't become healthy).
+`deploy/deploy.sh` (zero downtime, see below; it fails and keeps the old version running if the new
+one is not healthy).
 
 On every start the container runs `prisma migrate deploy` (which creates the `stemmantra_site`
 database the first time), then ensures the super admin exists. On the first start it also
-imports the photos, clients and testimonials that were on the static site.
+imports the photos, clients and testimonials that were on the static site. The S-One product
+catalogue is loaded in the background (about a minute) and refreshed every 15 minutes.
 
-Ports on the VPS: `3000` LMS, `3001` TinkerGyan, `3002` this site (bound to 127.0.0.1; nginx proxies to it).
+### Zero-downtime deploys (blue/green)
+
+Two copies of the site exist, **blue** (port 3002) and **green** (port 3012). nginx points at one of
+them through `/etc/nginx/snippets/stemmantra-upstream.conf`. A deploy starts the idle colour with
+the new image, waits until it is healthy, serves pages and has loaded the product catalogue, points
+nginx at it (`nginx -s reload` keeps serving in-flight requests), checks the site through nginx and
+only then stops the old colour. If any check fails, the old version keeps serving and the deploy
+fails with the logs. The extra memory (about one more container) is needed only for a minute or two.
+
+- **Rollback:** deploy an older commit: `cd /opt/stemmantra-site && bash deploy/deploy.sh <old-commit-sha>`
+  (GHCR keeps every image by commit sha; the last three are also kept on the VPS).
+- **Database migrations must be additive** (add tables/columns; remove or rename in a later deploy),
+  because during the switch the old and the new code briefly run against the same database.
+- Which colour is live: `cat /etc/nginx/snippets/stemmantra-upstream.conf` (3002 = blue, 3012 = green).
+
+Ports on the VPS: `3000` LMS, `3001` TinkerGyan, `3002` / `3012` this site (blue / green, bound to 127.0.0.1; nginx proxies to the live one).
 
 ### One-time VPS setup
 
@@ -91,11 +107,11 @@ Ports on the VPS: `3000` LMS, `3001` TinkerGyan, `3002` this site (bound to 127.
    nginx -t && systemctl reload nginx
    certbot certonly --webroot -w /var/www/certbot -d stemmantra.com -d www.stemmantra.com \
      --deploy-hook "systemctl reload nginx"
-   cp deploy/nginx/stemmantra.com.conf /etc/nginx/sites-available/stemmantra.com
-   ln -s /etc/nginx/sites-available/stemmantra.com /etc/nginx/sites-enabled/
-   nginx -t && systemctl reload nginx
+   ln -s /etc/nginx/sites-available/stemmantra.com /etc/nginx/sites-enabled/   # first time only
+   sudo bash deploy/install-nginx.sh      # HTTPS config + upstream snippet (deploy.sh also does this on its first run)
    ```
    Certificates renew automatically through certbot's systemd timer (`certbot renew --dry-run` to test).
+   `install-nginx.sh` is safe to run again; it restores the old config if `nginx -t` fails.
 7. After the first GitHub Actions build: `cd /opt/stemmantra-site && bash deploy/deploy.sh latest`.
 
 **GitHub repository secrets:** `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_PORT` (same as the LMS).
@@ -104,14 +120,26 @@ Ports on the VPS: `3000` LMS, `3001` TinkerGyan, `3002` this site (bound to 127.
 
 ```bash
 cd /opt/stemmantra-site
-docker compose ps                    # status + health
-docker compose logs -f app           # live logs: requests, slow queries, errors
+docker ps --filter name=stemmantra_site          # which colour is running + health
+docker logs -f stemmantra_site_blue              # or _green: live logs (requests, slow queries, errors)
 docker exec -it stemmantra_db psql -U <LMS POSTGRES_USER> -d stemmantra_site
 ```
 
 **Backups:** the site's data lives in the `stemmantra_site` database inside the LMS Postgres
 container. Back it up together with the LMS database (e.g. `pg_dump -d stemmantra_site`).
 Uploaded images are in B2 under `website/`.
+
+### Backups
+
+`deploy/backup/pg-backup.sh` dumps every database in the shared Postgres container (LMS, TinkerGyan,
+website) to `/var/backups/postgres/<db>_<date>.sql.gz`, plus the roles. It runs daily at 02:30 from
+`/etc/cron.d/pg-backup`, keeps 30 days (`KEEP_DAYS`) and deletes older dumps only after a fully
+successful run. Copy it to the VPS with `scp deploy/backup/pg-backup.sh root@<vps>:/usr/local/sbin/`
+(not into the git checkout, so `git pull` never conflicts). Check `tail /var/log/pg-backup.log`.
+
+Restore one database: `gunzip -c /var/backups/postgres/<db>_<date>.sql.gz | docker exec -i stemmantra_db
+sh -c 'psql -U "$POSTGRES_USER" -d <db>'` (into an empty database). Set `RCLONE_REMOTE` for a copy
+off the server. Uploaded images are in B2, not in these dumps.
 
 ## Notes
 

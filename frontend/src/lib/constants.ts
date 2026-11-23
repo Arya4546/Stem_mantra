@@ -35,6 +35,7 @@ export const NAVIGATION = [
   { name: "Robotics Labs", href: "/programs/robotics-labs" },
   { name: "STEM Labs", href: "/programs/stem-labs" },
   { name: "ATL Labs", href: "/programs/atl-labs" },
+  { name: "Products", href: "/products" },
   { name: "Gallery", href: "/gallery" },
   { name: "Learn", href: "https://learn.stemmantra.com/", external: true },
   { name: "Contact", href: "/contact" },

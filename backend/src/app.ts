@@ -1,3 +1,4 @@
+import os from 'os';
 import express, { Router, type Request, type Response } from 'express';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
@@ -20,6 +21,7 @@ import { clientsAdminRouter, clientsPublicRouter } from './modules/clients/clien
 import { testimonialsAdminRouter, testimonialsPublicRouter } from './modules/testimonials/testimonials.routes';
 import { blogAdminRouter, blogPublicRouter } from './modules/blog/blog.routes';
 import { enquiriesAdminRouter, enquiriesPublicRouter } from './modules/enquiries/enquiries.routes';
+import { productsPublicRouter } from './modules/products/products.routes';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes';
 
 export function createApp(next?: NextIntegration): express.Application {
@@ -61,7 +63,7 @@ export function createApp(next?: NextIntegration): express.Application {
     try {
       await prisma.$queryRaw`SELECT 1`;
       res.setHeader('Cache-Control', 'no-store');
-      res.json({ success: true, message: 'ok', data: { uptime: Math.round(process.uptime()) } });
+      res.json({ success: true, message: 'ok', data: { uptime: Math.round(process.uptime()), instance: os.hostname() } });
     } catch {
       res.status(503).json({ success: false, message: 'database unavailable', data: null });
     }
@@ -74,6 +76,7 @@ export function createApp(next?: NextIntegration): express.Application {
   api.use('/public/clients', shortPublicCache, clientsPublicRouter);
   api.use('/public/testimonials', shortPublicCache, testimonialsPublicRouter);
   api.use('/public/blog', shortPublicCache, blogPublicRouter);
+  api.use('/public/products', shortPublicCache, productsPublicRouter);
   api.use('/public/enquiries', noStore, enquiriesPublicRouter);
 
   // Admin (every route requires a signed-in user)

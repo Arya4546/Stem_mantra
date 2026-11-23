@@ -8,6 +8,7 @@ import { seedInitialContent } from './database/seed-content';
 import { createApp } from './app';
 import { createNextIntegration, type NextIntegration } from './next-app';
 import { purgeExpiredRefreshTokens } from './modules/auth/auth.service';
+import { startCatalogueSync } from './modules/products/products.store';
 import { cleanupOrphanMedia } from './modules/media/media.service';
 
 async function connectWithRetry(retries = 10): Promise<void> {
@@ -64,12 +65,16 @@ async function bootstrap(): Promise<void> {
     every(6 * 60 * 60 * 1000, 'orphan media cleanup', cleanupOrphanMedia),
   ];
 
+  // S-One product catalogue: loaded in the background, refreshed on a timer.
+  const stopCatalogueSync = startCatalogueSync();
+
   let shuttingDown = false;
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
     logger.info(`${signal} received — shutting down gracefully`);
     timers.forEach(clearInterval);
+    stopCatalogueSync();
     const force = setTimeout(() => process.exit(1), 15_000);
     force.unref();
     server.close();

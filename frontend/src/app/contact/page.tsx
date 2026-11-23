@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import Link from "next/link";
 import Header from "@/components/layout/Header";
@@ -42,6 +42,7 @@ const interestOptions = [
   { value: "Innoverse Lab", label: "Innoverse Lab" },
   { value: "Atal Tinkering Lab", label: "Atal Tinkering Lab" },
   { value: "Teacher Training/Curriculum Design", label: "Teacher Training Programs / Curriculum Design" },
+  { value: "Products / Lab Equipment", label: "Products / Lab Equipment" },
   { value: "Partnership", label: "Partnership Opportunity" },
   { value: "Other", label: "Other Inquiry" },
 ];
@@ -55,6 +56,19 @@ export default function ContactPage() {
     interest: "",
     message: "",
   });
+
+  // "Enquire about this product" on /products links here with ?product=<name>&sku=<sku>
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const product = params.get("product")?.trim().slice(0, 150);
+    if (!product) return;
+    const sku = params.get("sku")?.trim().slice(0, 50);
+    setFormData((prev) => ({
+      ...prev,
+      interest: prev.interest || "Products / Lab Equipment",
+      message: prev.message || `Hello, I would like to enquire about "${product}"${sku ? ` (SKU ${sku})` : ""}. Please share the price, availability and delivery details.`,
+    }));
+  }, []);
 
   const [isSending, setIsSending] = useState(false);
   const [honeypot, setHoneypot] = useState("");

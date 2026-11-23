@@ -44,3 +44,6 @@ logs/
 .vscode/
 *.swp
 *.swo
+
+# Zero-downtime deploy bookkeeping (VPS)
+.deploy.lock

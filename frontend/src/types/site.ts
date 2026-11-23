@@ -77,3 +77,25 @@ export interface Pagination {
   total: number;
   totalPages: number;
 }
+
+/** A product from the S-One inventory, as exposed by /api/public/products. */
+export interface ProductItem {
+  id: string;
+  name: string;
+  sku: string | null;
+  category: string;
+  brand: string | null;
+  description: string | null;
+  unit: string | null;
+  /** Selling price in INR (null when hidden or not set). */
+  price: number | null;
+  gstPercent: number | null;
+  images: { url: string; thumbUrl: string; width: number; height: number }[];
+}
+
+export type ProductSort = "featured" | "name" | "price-asc" | "price-desc";
+
+export interface ProductCategory {
+  name: string;
+  count: number;
+}

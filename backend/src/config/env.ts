@@ -53,6 +53,14 @@ const envSchema = z.object({
     .regex(/^[a-z0-9-]+$/, 'B2_PREFIX may only contain lowercase letters, digits and dashes')
     .default('website'),
 
+  /** S-One (HRMS + inventory) products API. Without a key the Products page is simply unavailable. */
+  S_ONE_API_KEY: z.string().trim().optional(),
+  S_ONE_API_URL: z.string().url().default('https://one.stemmantra.com/api/products.php'),
+  /** How often the catalogue is re-read from S-One (a full read takes about a minute). */
+  PRODUCTS_REFRESH_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  /** Show selling price + GST on the public Products page. */
+  PRODUCTS_SHOW_PRICE: boolish.default(true),
+
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(50).default(15),
 
   RATE_LIMIT_GLOBAL_LIMIT: z.coerce.number().int().positive().default(1500),

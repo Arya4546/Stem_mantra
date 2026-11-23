@@ -13,6 +13,9 @@ import type {
   GalleryPhoto,
   GallerySection,
   Pagination,
+  ProductCategory,
+  ProductItem,
+  ProductSort,
   TestimonialItem,
 } from "@/types/site";
 
@@ -78,6 +81,33 @@ export const siteApi = {
     if (!/^[a-z0-9-]{1,220}$/.test(slug)) return null;
     try {
       return (await request<{ post: BlogPost; related: BlogPostSummary[] }>(`/blog/${slug}`)).data;
+    } catch (err) {
+      if (err instanceof NotFound) return null;
+      throw err;
+    }
+  },
+  /** Products come from the S-One inventory (cached by the backend). Throws while the catalogue is still loading. */
+  async products(params: { q?: string; category?: string; sort?: ProductSort; page?: number; limit?: number } = {}) {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.category) qs.set("category", params.category);
+    if (params.sort && params.sort !== "featured") qs.set("sort", params.sort);
+    if (params.page && params.page > 1) qs.set("page", String(params.page));
+    qs.set("limit", String(params.limit ?? 24));
+    const body = await request<ProductItem[]>(`/products?${qs}`);
+    return {
+      products: body.data,
+      pagination: body.meta?.pagination ?? { page: 1, limit: body.data.length, total: body.data.length, totalPages: 1 },
+    };
+  },
+  async productCategories(): Promise<{ categories: ProductCategory[]; total: number }> {
+    return (await request<{ categories: ProductCategory[]; total: number }>("/products/categories")).data;
+  },
+  /** Returns null when the product does not exist (any more). */
+  async product(id: string): Promise<ProductItem | null> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) return null;
+    try {
+      return (await request<ProductItem>(`/products/${id}`)).data;
     } catch (err) {
       if (err instanceof NotFound) return null;
       throw err;

@@ -1,21 +1,29 @@
 # Runs on the VPS in /opt/stemmantra-site (see README.md → Deployment).
 # The image is built by GitHub Actions and pulled from GHCR — the VPS never builds.
 #
+# Zero-downtime deploys: deploy/deploy.sh runs TWO copies of this service, "blue" (port 3002) and
+# "green" (port 3012), as separate compose projects. A deploy starts the idle colour with the new
+# image, waits until it is healthy, points nginx at it, and only then stops the old one. So SLOT and
+# SITE_PORT are set by the script; the defaults below are only for running compose by hand.
+#
 # One container serves everything on www.stemmantra.com: the Next.js pages, /api, /media, /admin.
 # Its database ("stemmantra_site") lives in the LMS Postgres container (stemmantra_db), reached
 # over the LMS compose network; `prisma migrate deploy` creates it on the first start.
 services:
-  app:
+  # Not named "app": the LMS has a service called "app" on the same Docker network, and the service
+  # name becomes a DNS alias there.
+  site:
     image: ghcr.io/arya4546/stem_mantra:${IMAGE_TAG:-latest}
-    container_name: stemmantra_site
+    container_name: stemmantra_site_${SLOT:-blue}
     restart: always
     init: true
+    stop_grace_period: 30s    # the app finishes in-flight requests on SIGTERM
     env_file: .env            # /opt/stemmantra-site/.env — see backend/.env.example
     environment:
       NODE_ENV: production
       PORT: 3000
     ports:
-      - "127.0.0.1:3002:3000" # nginx on the host proxies to this (3000 = LMS, 3001 = TinkerGyan)
+      - "127.0.0.1:${SITE_PORT:-3002}:3000" # nginx on the host proxies to this (3000 = LMS, 3001 = TinkerGyan)
     networks:
       - lms
     logging:
@@ -26,5 +34,5 @@ services:
 
 networks:
   lms:
-    name: stemmantra-lms_default   # created by the LMS compose project
+    name: ${LMS_NETWORK:-stemmantra-lms_default}   # created by the LMS compose project
     external: true

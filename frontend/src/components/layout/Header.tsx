@@ -31,6 +31,7 @@ export default function Header() {
     { name: "Home", href: "/" },
     { name: "About", href: "/about" },
     { name: "Programs", href: "/programs", dropdown: true },
+    { name: "Products", href: "/products" },
     { name: "Gallery", href: "/gallery" },
     { name: "Clients", href: "/clients" },
     { name: "Blog", href: "/blog" },

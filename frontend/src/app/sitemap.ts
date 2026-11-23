@@ -15,6 +15,7 @@ const STATIC_PAGES: [path: string, priority: number, changeFrequency: Freq][] = 
   ["", 1.0, "weekly"],
   ["/about", 0.8, "monthly"],
   ["/programs", 0.9, "monthly"],
+  ["/products", 0.8, "daily"],
   ["/gallery", 0.7, "weekly"],
   ["/clients", 0.7, "monthly"],
   ["/blog", 0.8, "weekly"],

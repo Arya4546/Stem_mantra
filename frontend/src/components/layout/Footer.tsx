@@ -206,6 +206,7 @@ export default function Footer() {
                 { label: "Career", href: "/career" },
                 { label: "Learn (LMS)", href: "https://learn.stemmantra.com/", external: true },
                 { label: "Code Platform", href: "https://code.stemmantra.com/", external: true },
+                { label: "Products", href: "/products" },
                 { label: "Gallery", href: "/gallery" },
                 { label: "Our Clients", href: "/clients" },
                 { label: "Blog", href: "/blog" },
