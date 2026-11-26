@@ -4,7 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
-import { AlertCircle, ChevronLeft, ChevronRight, Loader2, MessageSquare, Package, Phone, RefreshCw, Search, X } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, MessageSquare, Package, Phone, RefreshCw, Search, X } from "lucide-react";
 import { SITE_CONFIG } from "@/lib/constants";
 import type { ProductCategory, ProductItem, ProductSort } from "@/types/site";
 
@@ -19,6 +20,50 @@ const SORT_OPTIONS: { value: ProductSort; label: string }[] = [
   { value: "price-asc", label: "Price: low to high" },
   { value: "price-desc", label: "Price: high to low" },
 ];
+
+/** Styled dropdown (the browser's native <select> popup can't be themed). */
+function Select({ label, value, options, onChange, className = "", menuClassName = "" }: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (v: string) => void;
+  className?: string;
+  menuClassName?: string;
+}) {
+  const current = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        aria-label={label}
+        className={`group flex items-center justify-between gap-3 py-3.5 pl-4 pr-3 rounded-2xl border border-gray-200 bg-white shadow-sm text-gray-800 text-left hover:border-orange-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 data-[state=open]:border-orange-400 data-[state=open]:ring-2 data-[state=open]:ring-orange-200 transition ${className}`}
+      >
+        <span className="truncate">{current?.label}</span>
+        <ChevronDown className="w-4 h-4 shrink-0 text-gray-400 transition-transform group-data-[state=open]:rotate-180" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          align="start"
+          sideOffset={8}
+          collisionPadding={12}
+          className={`z-50 min-w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-2xl border border-gray-100 bg-white p-1.5 shadow-xl shadow-gray-900/10 ${menuClassName}`}
+        >
+          <Menu.RadioGroup value={value} onValueChange={onChange}>
+            {options.map((o) => (
+              <Menu.RadioItem
+                key={o.value}
+                value={o.value}
+                className="flex cursor-pointer select-none items-center justify-between gap-4 rounded-xl px-3 py-2.5 text-sm text-gray-700 outline-none data-[highlighted]:bg-orange-50 data-[highlighted]:text-orange-700 data-[state=checked]:font-semibold data-[state=checked]:text-orange-600"
+              >
+                <span>{o.label}</span>
+                <Menu.ItemIndicator><Check className="w-4 h-4" /></Menu.ItemIndicator>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 
 const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const formatPrice = (n: number) => inr.format(n);
@@ -467,31 +512,23 @@ export default function ProductsExplorer({
           <div className="grid grid-cols-2 gap-3 md:flex">
             {/* Categories: a dropdown on phones/tablets, a side list on desktop */}
             <div className="lg:hidden">
-              <label htmlFor="product-category" className="sr-only">Category</label>
-              <select
-                id="product-category"
+              <Select
+                label="Category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full md:w-56 py-3.5 pl-4 pr-8 rounded-2xl border border-gray-200 bg-white shadow-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
-              >
-                <option value="">All categories</option>
-                {categories.map((c) => (
-                  <option key={c.name} value={c.name}>{`${c.name} (${c.count})`}</option>
-                ))}
-              </select>
+                onChange={setCategory}
+                className="w-full md:w-56"
+                menuClassName="md:min-w-56"
+                options={[{ value: "", label: "All categories" }, ...categories.map((c) => ({ value: c.name, label: `${c.name} (${c.count})` }))]}
+              />
             </div>
             <div className="col-span-1 lg:col-span-2">
-              <label htmlFor="product-sort" className="sr-only">Sort by</label>
-              <select
-                id="product-sort"
+              <Select
+                label="Sort by"
                 value={sort}
-                onChange={(e) => setSort(e.target.value as ProductSort)}
-                className="w-full md:w-52 py-3.5 pl-4 pr-8 rounded-2xl border border-gray-200 bg-white shadow-sm text-gray-800 focus:outline-none focus:ring-2 focus:ring-orange-400"
-              >
-                {SORT_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>{o.label}</option>
-                ))}
-              </select>
+                onChange={(v) => setSort(v as ProductSort)}
+                className="w-full md:w-52"
+                options={SORT_OPTIONS}
+              />
             </div>
           </div>
         </div>
