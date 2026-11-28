@@ -34,7 +34,8 @@ export default function Header() {
     { name: "Products", href: "/products" },
     { name: "Gallery", href: "/gallery" },
     { name: "Clients", href: "/clients" },
-    { name: "Blog", href: "/blog" },
+    // Hidden for now — uncomment to bring Blog back into the navbar
+    // { name: "Blog", href: "/blog" },
     { name: "Contact", href: "/contact" },
   ];
 
