@@ -9,6 +9,8 @@ import { paginationMeta } from '../../shared/utils/response';
 import { htmlToText, readingMinutes, sanitizeBlogHtml } from '../../shared/utils/sanitize-html';
 import { slugify, uniqueSlug } from '../../shared/utils/slug';
 import { mediaSelect, releaseAssets, toMediaDto, type MediaDto } from '../media/media.service';
+import { ensureAllowed, needScope, needScopes } from '../../shared/permissions/request';
+import type { Permission } from '../../shared/permissions/catalogue';
 import type { AdminPostListQuery, PostCreateInput, PostUpdateInput, PublicPostListQuery } from './blog.validators';
 
 export interface PublicPostSummary {
@@ -121,9 +123,21 @@ export function listPublishedSlugs() {
 }
 
 // ── Admin ────────────────────────────────────────────────────
+//
+// Attribute rules: a role can be limited to its own posts (author_id). Posts outside the scope behave
+// as if they don't exist. Publishing, unpublishing, and editing or deleting a post that is live all
+// need blog.publish — otherwise someone without it could change the public site.
 
-export async function listPosts(query: AdminPostListQuery) {
+function ownerFilter(req: Request, ...perms: Permission[]): Prisma.BlogPostWhereInput {
+  const scope = needScopes(req, 'blog.view', ...perms);
+  return scope === 'own' ? { authorId: req.user!.id } : {};
+}
+
+const PUBLISH_DENIED = 'You need the Publish permission to publish, unpublish or change a live post.';
+
+export async function listPosts(req: Request, query: AdminPostListQuery) {
   const where: Prisma.BlogPostWhereInput = {
+    ...ownerFilter(req),
     ...(query.status !== 'all' ? { status: query.status } : {}),
     ...(query.q ? { title: { contains: query.q, mode: 'insensitive' } } : {}),
   };
@@ -143,7 +157,7 @@ export async function listPosts(query: AdminPostListQuery) {
         readingMinutes: true,
         tags: true,
         cover: { select: mediaSelect },
-        author: { select: { fullName: true } },
+        author: { select: { id: true, fullName: true } },
       },
     }),
     prisma.blogPost.count({ where }),
@@ -151,8 +165,8 @@ export async function listPosts(query: AdminPostListQuery) {
   return { items, pagination: paginationMeta(query.page, query.limit, total) };
 }
 
-export async function getPost(id: string) {
-  const post = await prisma.blogPost.findUnique({ where: { id }, include: summaryInclude });
+export async function getPost(req: Request, id: string) {
+  const post = await prisma.blogPost.findFirst({ where: { id, ...ownerFilter(req) }, include: summaryInclude });
   if (!post) throw AppError.notFound('Post');
   return post;
 }
@@ -190,6 +204,8 @@ function assertPublishable(status: string, content: string) {
 }
 
 export async function createPost(req: Request, input: PostCreateInput) {
+  needScope(req, 'blog.create');
+  if (input.status === 'PUBLISHED') ensureAllowed(req, 'blog.publish', { ownerId: req.user!.id }, PUBLISH_DENIED);
   const content = sanitizeBlogHtml(input.content);
   assertPublishable(input.status, content);
 
@@ -224,8 +240,12 @@ export async function createPost(req: Request, input: PostCreateInput) {
 export async function updatePost(req: Request, id: string, input: PostUpdateInput) {
   let keys: string[] = [];
   const post = await prisma.$transaction(async (tx) => {
-    const current = await tx.blogPost.findUnique({ where: { id } });
+    const current = await tx.blogPost.findFirst({ where: { id, ...ownerFilter(req, 'blog.update') } });
     if (!current) throw AppError.notFound('Post');
+    const statusChanges = input.status !== undefined && input.status !== current.status;
+    if (current.status === 'PUBLISHED' || statusChanges) {
+      ensureAllowed(req, 'blog.publish', { ownerId: current.authorId }, PUBLISH_DENIED);
+    }
 
     const content = input.content !== undefined ? sanitizeBlogHtml(input.content) : current.content;
     const status = input.status ?? current.status;
@@ -271,8 +291,9 @@ export async function updatePost(req: Request, id: string, input: PostUpdateInpu
 
 export async function deletePost(req: Request, id: string) {
   const keys = await prisma.$transaction(async (tx) => {
-    const current = await tx.blogPost.findUnique({ where: { id } });
+    const current = await tx.blogPost.findFirst({ where: { id, ...ownerFilter(req, 'blog.delete') } });
     if (!current) throw AppError.notFound('Post');
+    if (current.status === 'PUBLISHED') ensureAllowed(req, 'blog.publish', { ownerId: current.authorId }, PUBLISH_DENIED);
     await tx.blogPost.delete({ where: { id } });
     // Inline images that only this post used are cleaned up by the periodic orphan job.
     const released = await releaseAssets(tx, [current.coverId]);

@@ -49,7 +49,12 @@ function whatsappLink(phone: string): string | null {
 }
 
 export default function EnquiriesPage() {
-  const { refreshBadges } = useAdmin();
+  const { refreshBadges, allows, can } = useAdmin();
+  // Scope-aware (a role may be limited to Contact or Demo enquiries); the server applies the same rule.
+  const mayUpdate = (e: { type: string }) => allows("enquiries.update", { type: e.type });
+  const mayDelete = (e: { type: string }) => allows("enquiries.delete", { type: e.type });
+  const canBulkUpdate = can("enquiries.update");
+  const canBulkDelete = can("enquiries.delete");
   const [status, setStatus] = useState<"all" | Status>("all");
   const [type, setType] = useState<"all" | "CONTACT" | "DEMO">("all");
   const [q, setQ] = useState("");
@@ -90,7 +95,8 @@ export default function EnquiriesPage() {
   const openEnquiry = useCallback(
     async (enquiry: Enquiry) => {
       setOpen(enquiry);
-      if (enquiry.status === "NEW") {
+      // Opening marks it read — only for users who may update this enquiry.
+      if (enquiry.status === "NEW" && allows("enquiries.update", { type: enquiry.type })) {
         try {
           const { data } = await adminApi.patch<Enquiry>(`/admin/enquiries/${enquiry.id}`, { status: "READ" });
           setOpen((current) => (current?.id === data.id ? data : current));
@@ -101,7 +107,7 @@ export default function EnquiriesPage() {
         }
       }
     },
-    [refreshBadges],
+    [refreshBadges, allows],
   );
 
   // Deep link from the dashboard: /admin/enquiries?open=<id>
@@ -209,6 +215,7 @@ export default function EnquiriesPage() {
         {selection.size > 0 && (
           <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-slate-900 text-white text-sm">
             <span className="font-semibold mr-2">{selection.size} selected</span>
+            {canBulkUpdate && <>
             <button disabled={busy} onClick={() => void bulk("read", [...selection]).catch(() => undefined)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/10">
               <MailOpen className="w-4 h-4" /> Mark read
             </button>
@@ -218,9 +225,10 @@ export default function EnquiriesPage() {
             <button disabled={busy} onClick={() => void bulk("archive", [...selection]).catch(() => undefined)} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg hover:bg-white/10">
               <Archive className="w-4 h-4" /> Archive
             </button>
-            <button disabled={busy} onClick={() => setConfirmDelete([...selection])} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-red-300 hover:bg-red-500/20">
+            </>}
+            {canBulkDelete && <button disabled={busy} onClick={() => setConfirmDelete([...selection])} className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-red-300 hover:bg-red-500/20">
               <Trash2 className="w-4 h-4" /> Delete
-            </button>
+            </button>}
           </div>
         )}
 
@@ -339,7 +347,7 @@ export default function EnquiriesPage() {
                     ? "The notification email is being sent."
                     : "The notification email was not delivered."}
               </span>
-              {open.emailStatus !== "SENT" && (
+              {open.emailStatus !== "SENT" && mayUpdate(open) && (
                 <Button size="sm" variant="secondary" loading={busy} onClick={() => void resend(open)}>
                   Resend email
                 </Button>
@@ -347,6 +355,7 @@ export default function EnquiriesPage() {
             </div>
 
             <div className="flex flex-wrap gap-2 pt-1 border-t border-slate-100 pt-4">
+              {mayUpdate(open) && <>
               <Button size="sm" variant="ghost" icon={<Mail className="w-4 h-4" />} onClick={() => void setOne(open, "NEW")} disabled={open.status === "NEW"}>
                 Mark unread
               </Button>
@@ -359,9 +368,10 @@ export default function EnquiriesPage() {
                   Archive
                 </Button>
               )}
-              <Button size="sm" variant="ghost" className="ml-auto text-red-600 hover:bg-red-50" icon={<Trash2 className="w-4 h-4" />} onClick={() => setConfirmDelete([open.id])}>
+              </>}
+              {mayDelete(open) && <Button size="sm" variant="ghost" className="ml-auto text-red-600 hover:bg-red-50" icon={<Trash2 className="w-4 h-4" />} onClick={() => setConfirmDelete([open.id])}>
                 Delete
-              </Button>
+              </Button>}
             </div>
           </div>
         )}

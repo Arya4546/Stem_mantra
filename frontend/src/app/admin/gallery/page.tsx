@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdmin } from "@/components/admin/AdminShell";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDropzone } from "react-dropzone";
 import { toast } from "sonner";
@@ -352,6 +353,8 @@ function PhotoModal({
 // ── Page ─────────────────────────────────────────────────────────────
 
 export default function GalleryAdminPage() {
+  const { can } = useAdmin();
+  const canCreate = can("gallery.create"), canUpdate = can("gallery.update"), canDelete = can("gallery.delete");
   const [types, setTypes] = useState<GalleryType[] | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [photos, setPhotos] = useState<Photo[] | null>(null);
@@ -471,7 +474,7 @@ export default function GalleryAdminPage() {
     onDrop,
     accept: ACCEPTED_IMAGE_TYPES,
     maxSize: MAX_UPLOAD_MB * 1024 * 1024,
-    disabled: !selectedId,
+    disabled: !selectedId || !canCreate,
     onDropRejected: (rejections) => {
       const big = rejections.filter((r) => r.errors.some((e) => e.code === "file-too-large")).length;
       toast.error(big ? `${big} file(s) are larger than ${MAX_UPLOAD_MB} MB and were skipped.` : `${rejections.length} file(s) are not supported images.`);
@@ -564,9 +567,11 @@ export default function GalleryAdminPage() {
         title="Gallery"
         description="Photos for the Gallery page. Each gallery type is a section; drag to change the order."
         actions={
+          canCreate && (
           <Button icon={<Plus className="w-4 h-4" />} onClick={() => setTypeModal({ open: true, editing: null })}>
             New gallery type
           </Button>
+          )
         }
       />
 
@@ -580,7 +585,7 @@ export default function GalleryAdminPage() {
           {types.length === 0 ? (
             <EmptyState icon={<FolderOpen className="w-6 h-6" />} title="No gallery types yet" description="Create one (e.g. “Session in Action”) to start uploading." />
           ) : (
-            <SortableList items={types} onReorder={reorderTypes}>
+            <SortableList items={types} onReorder={reorderTypes} disabled={!canUpdate}>
               <ul className="p-2 space-y-1">
                 {types.map((t) => (
                   <SortableItem key={t.id} id={t.id}>
@@ -592,7 +597,7 @@ export default function GalleryAdminPage() {
                           isDragging && "shadow-lg bg-white",
                         )}
                       >
-                        <button {...handleProps} className="p-2 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none" aria-label={`Drag to reorder ${t.name}`}>
+                        <button {...handleProps} hidden={!canUpdate} className="p-2 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none" aria-label={`Drag to reorder ${t.name}`}>
                           <GripVertical className="w-4 h-4" />
                         </button>
                         <button className="flex-1 min-w-0 text-left py-2" onClick={() => setSelectedId(t.id)}>
@@ -605,7 +610,7 @@ export default function GalleryAdminPage() {
                             {!t.isActive && " · section hidden"}
                           </span>
                         </button>
-                        <IconButton label={`Edit ${t.name}`} className="opacity-0 group-hover:opacity-100 focus:opacity-100" onClick={() => setTypeModal({ open: true, editing: t })}>
+                        <IconButton label={`Edit ${t.name}`} className={cn("opacity-0 group-hover:opacity-100 focus:opacity-100", !canUpdate && "!hidden")} onClick={() => setTypeModal({ open: true, editing: t })}>
                           <Pencil className="w-4 h-4" />
                         </IconButton>
                       </li>
@@ -634,9 +639,12 @@ export default function GalleryAdminPage() {
                   <a href={`/gallery#${selected.slug}`} target="_blank" rel="noopener" className="inline-flex items-center h-9 px-3 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100">
                     View on site
                   </a>
+                  {canUpdate && (
                   <Button variant="secondary" size="sm" icon={<Pencil className="w-4 h-4" />} onClick={() => setTypeModal({ open: true, editing: selected })}>
                     Edit
                   </Button>
+                  )}
+                  {canDelete && (
                   <Button
                     variant="secondary"
                     size="sm"
@@ -649,10 +657,12 @@ export default function GalleryAdminPage() {
                   >
                     Delete
                   </Button>
+                  )}
                 </div>
               </div>
 
               {/* Upload */}
+              {canCreate && (
               <div
                 {...dropzone.getRootProps()}
                 className={cn(
@@ -669,6 +679,7 @@ export default function GalleryAdminPage() {
                   Added to the top of “{selected.name}” · several at once · up to {MAX_UPLOAD_MB} MB each · resized & converted to WebP automatically
                 </p>
               </div>
+              )}
 
               {jobs.length > 0 && (
                 <ul className="mt-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
@@ -716,7 +727,7 @@ export default function GalleryAdminPage() {
                     </button>
                   ))}
                 </div>
-                {visiblePhotos.length > 0 && (
+                {visiblePhotos.length > 0 && (canUpdate || canDelete) && (
                   <Button
                     variant="ghost"
                     size="sm"
@@ -732,7 +743,7 @@ export default function GalleryAdminPage() {
               {selection.size > 0 && (
                 <div className="flex flex-wrap items-center gap-2 px-4 py-2.5 bg-slate-900 text-white">
                   <span className="text-sm font-semibold mr-2">{selection.size} selected</span>
-                  {[
+                  {canUpdate && [
                     { label: "Show", icon: Eye, action: "publish" as const },
                     { label: "Hide", icon: EyeOff, action: "unpublish" as const },
                     { label: "Feature", icon: Star, action: "feature" as const },
@@ -747,7 +758,7 @@ export default function GalleryAdminPage() {
                       <Icon className="w-4 h-4" /> {label}
                     </button>
                   ))}
-                  {types.length > 1 && (
+                  {canUpdate && types.length > 1 && (
                     <button
                       disabled={bulkBusy}
                       onClick={() => {
@@ -759,13 +770,13 @@ export default function GalleryAdminPage() {
                       <MoveRight className="w-4 h-4" /> Move
                     </button>
                   )}
-                  <button
+                  {canDelete && <button
                     disabled={bulkBusy}
                     onClick={() => setConfirmDelete([...selection])}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-sm text-red-300 hover:bg-red-500/20 disabled:opacity-50"
                   >
                     <Trash2 className="w-4 h-4" /> Delete
-                  </button>
+                  </button>}
                   {bulkBusy && <Loader2 className="w-4 h-4 animate-spin" />}
                 </div>
               )}
@@ -776,10 +787,10 @@ export default function GalleryAdminPage() {
                 <EmptyState
                   icon={<ImagePlus className="w-6 h-6" />}
                   title={filter === "all" ? "No photos in this type yet" : `No ${filter === "hidden" ? "hidden" : "shown"} photos`}
-                  description={filter === "all" ? "Drop photos into the box above to add them." : undefined}
+                  description={filter === "all" && canCreate ? "Drop photos into the box above to add them." : undefined}
                 />
               ) : (
-                <SortableList items={visiblePhotos} onReorder={reorderPhotos} layout="grid" disabled={filter !== "all"}>
+                <SortableList items={visiblePhotos} onReorder={reorderPhotos} layout="grid" disabled={filter !== "all" || !canUpdate}>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-3 p-4">
                     {visiblePhotos.map((photo) => {
                       const checked = selection.has(photo.id);
@@ -793,13 +804,14 @@ export default function GalleryAdminPage() {
                                 isDragging && "shadow-2xl opacity-90",
                               )}
                             >
-                              <button className="absolute inset-0" onClick={() => setEditingPhoto(photo)} aria-label={`Edit ${photo.title || photo.altText}`}>
+                              <button className="absolute inset-0 disabled:cursor-default" disabled={!canUpdate} onClick={() => setEditingPhoto(photo)} aria-label={`Edit ${photo.title || photo.altText}`}>
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img src={previewUrl(photo.media)} alt="" loading="lazy" className={cn("w-full h-full object-cover", !photo.isPublished && "opacity-50 grayscale")} />
                               </button>
                               <button
                                 onClick={() => toggle(photo.id)}
                                 className={cn(
+                                  !canUpdate && !canDelete && "!hidden",
                                   "absolute top-2 left-2 w-7 h-7 rounded-lg flex items-center justify-center shadow transition-opacity",
                                   checked ? "bg-orange-500 text-white" : "bg-white/90 text-slate-500 opacity-0 group-hover:opacity-100 focus:opacity-100",
                                   selection.size > 0 && "opacity-100",
@@ -809,7 +821,7 @@ export default function GalleryAdminPage() {
                               >
                                 {checked ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4" />}
                               </button>
-                              {filter === "all" && (
+                              {filter === "all" && canUpdate && (
                                 <button
                                   {...handleProps}
                                   className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-white/90 text-slate-500 flex items-center justify-center shadow opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-grab active:cursor-grabbing touch-none"
@@ -838,7 +850,7 @@ export default function GalleryAdminPage() {
           </div>
         ) : (
           <Card>
-            <EmptyState icon={<FolderOpen className="w-6 h-6" />} title="Create a gallery type to get started" action={<Button onClick={() => setTypeModal({ open: true, editing: null })}>New gallery type</Button>} />
+            <EmptyState icon={<FolderOpen className="w-6 h-6" />} title="Create a gallery type to get started" action={canCreate ? <Button onClick={() => setTypeModal({ open: true, editing: null })}>New gallery type</Button> : undefined} />
           </Card>
         )}
       </div>

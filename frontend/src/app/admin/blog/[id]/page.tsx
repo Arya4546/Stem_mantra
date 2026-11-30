@@ -1,5 +1,6 @@
 "use client";
 
+import { useAdmin } from "@/components/admin/AdminShell";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -25,6 +26,7 @@ interface PostDetail {
   publishedAt: string | null;
   updatedAt: string;
   cover: UploadedMedia | null;
+  authorId: string | null;
 }
 
 interface FormState {
@@ -100,6 +102,7 @@ function TagInput({ tags, onChange }: { tags: string[]; onChange: (tags: string[
 
 export default function PostEditorPage({ params }: { params: { id: string } }) {
   const isNew = params.id === "new";
+  const { user, can, allows } = useAdmin();
   const [postId, setPostId] = useState<string | null>(isNew ? null : params.id);
   const [loaded, setLoaded] = useState<PostDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -225,6 +228,10 @@ export default function PostEditorPage({ params }: { params: { id: string } }) {
   if (!ready) return <LoadingBlock label="Loading post…" />;
 
   const published = status === "PUBLISHED";
+  // Same rules as the server: new posts are your own; a live post needs the Publish permission to change.
+  const ownerId = loaded ? loaded.authorId : user.id;
+  const mayPublish = allows("blog.publish", { ownerId });
+  const mayEdit = (isNew || !loaded ? can("blog.create") : allows("blog.update", { ownerId })) && (!published || mayPublish);
   const autoSlug = slugify(form.title);
   const shownSlug = slugTouched ? form.slug : autoSlug;
   const seoTitle = (form.metaTitle || form.title || "Post title").trim();
@@ -253,7 +260,9 @@ export default function PostEditorPage({ params }: { params: { id: string } }) {
               </Button>
             </a>
           )}
-          {published ? (
+          {!mayEdit ? (
+            <Badge tone="amber">Read only{published ? " — changing a live post needs the Publish permission" : ""}</Badge>
+          ) : published ? (
             <>
               <Button variant="secondary" icon={<EyeOff className="w-4 h-4" />} loading={saving === "DRAFT"} disabled={saving !== null} onClick={() => void save("DRAFT")}>
                 Unpublish
@@ -267,9 +276,11 @@ export default function PostEditorPage({ params }: { params: { id: string } }) {
               <Button variant="secondary" icon={<Save className="w-4 h-4" />} loading={saving === "DRAFT"} disabled={saving !== null} onClick={() => void save("DRAFT")}>
                 Save draft
               </Button>
-              <Button icon={<Send className="w-4 h-4" />} loading={saving === "PUBLISHED"} disabled={saving !== null} onClick={() => void save("PUBLISHED")}>
-                Publish
-              </Button>
+              {mayPublish && (
+                <Button icon={<Send className="w-4 h-4" />} loading={saving === "PUBLISHED"} disabled={saving !== null} onClick={() => void save("PUBLISHED")}>
+                  Publish
+                </Button>
+              )}
             </>
           )}
         </div>

@@ -14,6 +14,8 @@ import {
   type ImageListQuery,
 } from './gallery.validators';
 import { validate } from '../../shared/middleware/validate';
+import { requirePermission } from '../../shared/middleware/auth';
+import { needScope } from '../../shared/permissions/request';
 import { asyncHandler } from '../../shared/utils/async-handler';
 import { sendPaginated, sendSuccess } from '../../shared/utils/response';
 import { idParam, reorderSchema } from '../../shared/utils/schemas';
@@ -36,10 +38,11 @@ galleryPublicRouter.get(
 // ── Admin ────────────────────────────────────────────────────
 export const galleryAdminRouter = Router();
 
-galleryAdminRouter.get('/categories', asyncHandler(async (_req, res) => sendSuccess(res, await service.listCategories())));
+galleryAdminRouter.get('/categories', requirePermission('gallery.view'), asyncHandler(async (_req, res) => sendSuccess(res, await service.listCategories())));
 
 galleryAdminRouter.post(
   '/categories',
+  requirePermission('gallery.create'),
   validate(categoryCreateSchema),
   asyncHandler(async (req, res) =>
     sendSuccess(res, await service.createCategory(req, req.body), 'Gallery type created', HttpStatus.CREATED),
@@ -48,6 +51,7 @@ galleryAdminRouter.post(
 
 galleryAdminRouter.patch(
   '/categories/reorder',
+  requirePermission('gallery.update'),
   validate(reorderSchema),
   asyncHandler(async (req, res) => {
     await service.reorderCategories(req, req.body.ids);
@@ -57,6 +61,7 @@ galleryAdminRouter.patch(
 
 galleryAdminRouter.patch(
   '/categories/:id',
+  requirePermission('gallery.update'),
   validate(idParam, 'params'),
   validate(categoryUpdateSchema),
   asyncHandler(async (req, res) =>
@@ -66,6 +71,7 @@ galleryAdminRouter.patch(
 
 galleryAdminRouter.delete(
   '/categories/:id',
+  requirePermission('gallery.delete'),
   validate(idParam, 'params'),
   validate(categoryDeleteQuery, 'query'),
   asyncHandler(async (req, res) => {
@@ -76,6 +82,7 @@ galleryAdminRouter.delete(
 
 galleryAdminRouter.get(
   '/images',
+  requirePermission('gallery.view'),
   validate(imageListQuery, 'query'),
   asyncHandler(async (_req, res) => {
     const { items, pagination } = await service.listImages(res.locals.query as ImageListQuery);
@@ -85,12 +92,14 @@ galleryAdminRouter.get(
 
 galleryAdminRouter.post(
   '/images',
+  requirePermission('gallery.create'),
   validate(imageCreateSchema),
   asyncHandler(async (req, res) => sendSuccess(res, await service.createImage(req, req.body), 'Photo added', HttpStatus.CREATED)),
 );
 
 galleryAdminRouter.post(
   '/images/bulk',
+  requirePermission('gallery.create'),
   validate(imageBulkCreateSchema),
   asyncHandler(async (req, res) => {
     const created = await service.bulkCreateImages(req, req.body);
@@ -100,8 +109,10 @@ galleryAdminRouter.post(
 
 galleryAdminRouter.post(
   '/images/bulk-action',
+  requirePermission('gallery.update', 'gallery.delete'),
   validate(imageBulkActionSchema),
   asyncHandler(async (req, res) => {
+    needScope(req, req.body.action === 'delete' ? 'gallery.delete' : 'gallery.update');
     const affected = await service.bulkAction(req, req.body);
     sendSuccess(res, { affected }, `${affected} photo(s) updated`);
   }),
@@ -109,6 +120,7 @@ galleryAdminRouter.post(
 
 galleryAdminRouter.patch(
   '/images/reorder',
+  requirePermission('gallery.update'),
   validate(imageReorderSchema),
   asyncHandler(async (req, res) => {
     await service.reorderImages(req, req.body.categoryId, req.body.ids);
@@ -118,6 +130,7 @@ galleryAdminRouter.patch(
 
 galleryAdminRouter.patch(
   '/images/:id',
+  requirePermission('gallery.update'),
   validate(idParam, 'params'),
   validate(imageUpdateSchema),
   asyncHandler(async (req, res) => sendSuccess(res, await service.updateImage(req, res.locals.params.id, req.body), 'Photo updated')),
@@ -125,6 +138,7 @@ galleryAdminRouter.patch(
 
 galleryAdminRouter.delete(
   '/images/:id',
+  requirePermission('gallery.delete'),
   validate(idParam, 'params'),
   asyncHandler(async (req, res) => {
     await service.deleteImage(req, res.locals.params.id);

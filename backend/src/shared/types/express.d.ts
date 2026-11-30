@@ -1,13 +1,15 @@
-import type { Role } from '@prisma/client';
+import type { Access } from '../permissions/catalogue';
 
 declare global {
   namespace Express {
     interface Request {
       user?: {
         id: string;
-        role: Role;
         email: string;
         fullName: string;
+        role: { id: string; name: string; isSuperAdmin: boolean };
+        /** Compiled permissions of the user's role (see shared/permissions). */
+        access: Access;
       };
     }
   }

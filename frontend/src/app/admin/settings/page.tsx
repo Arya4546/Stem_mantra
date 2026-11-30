@@ -58,7 +58,7 @@ export default function SettingsPage() {
             <p className="text-sm text-slate-500 truncate">{user.email}</p>
           </div>
           <Badge tone="orange" className="ml-auto">
-            <ShieldCheck className="w-3.5 h-3.5" /> {user.role.replace("_", " ").toLowerCase()}
+            <ShieldCheck className="w-3.5 h-3.5" /> {user.role.name}
           </Badge>
         </div>
       </Card>

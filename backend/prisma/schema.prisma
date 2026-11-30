@@ -59,7 +59,11 @@ model User {
   email               String    @unique
   passwordHash        String    @map("password_hash")
   fullName            String    @map("full_name")
+  /// DEPRECATED (kept for zero-downtime deploys): access now comes from roleId → roles. Drop in a later release.
   role                Role      @default(EDITOR)
+  roleId              String    @map("role_id")
+  /// false until an invited user has chosen their password
+  passwordSet         Boolean   @default(true) @map("password_set")
   isActive            Boolean   @default(true) @map("is_active")
   /// Bumped on password change / deactivation: invalidates every issued access token.
   tokenVersion        Int       @default(0) @map("token_version")
@@ -70,27 +74,72 @@ model User {
   createdAt           DateTime  @default(now()) @map("created_at")
   updatedAt           DateTime  @updatedAt @map("updated_at")
 
-  refreshTokens RefreshToken[]
-  blogPosts     BlogPost[]
-  mediaAssets   MediaAsset[]
-  auditLogs     AuditLog[]
+  accessRole     AccessRole      @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  refreshTokens  RefreshToken[]
+  passwordTokens PasswordToken[]
+  blogPosts      BlogPost[]
+  mediaAssets    MediaAsset[]
+  auditLogs      AuditLog[]
 
+  @@index([roleId])
   @@map("users")
+}
+
+/// A role = a named set of permissions (see src/shared/permissions/catalogue.ts).
+model AccessRole {
+  id           String   @id @default(uuid())
+  name         String   @unique @db.VarChar(60)
+  description  String?  @db.VarChar(200)
+  /// The locked Super Admin role: every permission, cannot be edited or deleted.
+  isSuperAdmin Boolean  @default(false) @map("is_super_admin")
+  /// { "blog.update": "own", "gallery.view": "all", … } — validated against the catalogue in code.
+  permissions  Json     @default("{}")
+  /// Bumped on every change (keys the in-memory permission cache).
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  users User[]
+
+  @@map("roles")
+}
+
+enum PasswordTokenPurpose {
+  INVITE
+  RESET
+}
+
+/// Single-use links to set a password (invite) or reset it. Only a SHA-256 hash is stored.
+model PasswordToken {
+  id          String               @id @default(uuid())
+  tokenHash   String               @unique @map("token_hash")
+  userId      String               @map("user_id")
+  purpose     PasswordTokenPurpose
+  expiresAt   DateTime             @map("expires_at")
+  usedAt      DateTime?            @map("used_at")
+  createdById String?              @map("created_by_id")
+  createdAt   DateTime             @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_tokens")
 }
 
 /// Opaque refresh tokens (only a SHA-256 hash is stored). Rotated on every use;
 /// re-use of a rotated token revokes the whole family (token theft detection).
 model RefreshToken {
-  id          String    @id @default(uuid())
-  tokenHash   String    @unique @map("token_hash")
-  familyId    String    @map("family_id")
-  userId      String    @map("user_id")
-  expiresAt   DateTime  @map("expires_at")
-  revokedAt   DateTime? @map("revoked_at")
-  replacedBy  String?   @map("replaced_by")
-  userAgent   String?   @map("user_agent") @db.VarChar(300)
-  ip          String?   @db.VarChar(64)
-  createdAt   DateTime  @default(now()) @map("created_at")
+  id         String    @id @default(uuid())
+  tokenHash  String    @unique @map("token_hash")
+  familyId   String    @map("family_id")
+  userId     String    @map("user_id")
+  expiresAt  DateTime  @map("expires_at")
+  revokedAt  DateTime? @map("revoked_at")
+  replacedBy String?   @map("replaced_by")
+  userAgent  String?   @map("user_agent") @db.VarChar(300)
+  ip         String?   @db.VarChar(64)
+  createdAt  DateTime  @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
@@ -114,6 +163,7 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entity, entityId])
+  @@index([userId, createdAt])
   @@map("audit_logs")
 }
 

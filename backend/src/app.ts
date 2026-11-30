@@ -9,7 +9,7 @@ import { globalErrorHandler } from './shared/middleware/error-handler';
 import { apiNotFound } from './shared/middleware/not-found';
 import { requestLogger } from './shared/middleware/request-logger';
 import { noStore, sameOriginOnly, shortPublicCache } from './shared/middleware/security';
-import { authenticate, authorize } from './shared/middleware/auth';
+import { assertAllRoutesGuarded, authenticate } from './shared/middleware/auth';
 import { env } from './config/env';
 import type { NextIntegration } from './next-app';
 
@@ -22,6 +22,9 @@ import { testimonialsAdminRouter, testimonialsPublicRouter } from './modules/tes
 import { blogAdminRouter, blogPublicRouter } from './modules/blog/blog.routes';
 import { enquiriesAdminRouter, enquiriesPublicRouter } from './modules/enquiries/enquiries.routes';
 import { productsPublicRouter } from './modules/products/products.routes';
+import { usersAdminRouter } from './modules/users/users.routes';
+import { rolesAdminRouter } from './modules/roles/roles.routes';
+import { auditAdminRouter } from './modules/audit/audit.routes';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes';
 
 export function createApp(next?: NextIntegration): express.Application {
@@ -82,13 +85,21 @@ export function createApp(next?: NextIntegration): express.Application {
   // Admin (every route requires a signed-in user)
   const admin = Router();
   admin.use(noStore, authenticate);
-  admin.use('/dashboard', dashboardRouter);
-  admin.use('/uploads', uploadRoutes);
-  admin.use('/gallery', galleryAdminRouter);
-  admin.use('/clients', clientsAdminRouter);
-  admin.use('/testimonials', testimonialsAdminRouter);
-  admin.use('/blog', blogAdminRouter);
-  admin.use('/enquiries', authorize('ADMIN'), enquiriesAdminRouter);
+  // Every route inside these routers carries its own permission check (refuses to start otherwise).
+  const adminRouters = {
+    '/dashboard': dashboardRouter,
+    '/uploads': uploadRoutes,
+    '/gallery': galleryAdminRouter,
+    '/clients': clientsAdminRouter,
+    '/testimonials': testimonialsAdminRouter,
+    '/blog': blogAdminRouter,
+    '/enquiries': enquiriesAdminRouter,
+    '/users': usersAdminRouter,
+    '/roles': rolesAdminRouter,
+    '/audit': auditAdminRouter,
+  };
+  assertAllRoutesGuarded(adminRouters);
+  for (const [path, router] of Object.entries(adminRouters)) admin.use(path, router);
   api.use('/admin', admin);
 
   api.use(apiNotFound);

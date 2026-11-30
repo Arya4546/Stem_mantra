@@ -8,6 +8,7 @@ import {
   type EnquiryListQuery,
 } from './enquiries.validators';
 import { validate } from '../../shared/middleware/validate';
+import { requirePermission } from '../../shared/middleware/auth';
 import { asyncHandler } from '../../shared/utils/async-handler';
 import { sendPaginated, sendSuccess } from '../../shared/utils/response';
 import { idParam } from '../../shared/utils/schemas';
@@ -28,14 +29,16 @@ enquiriesPublicRouter.post(
 export const enquiriesAdminRouter = Router();
 enquiriesAdminRouter.get(
   '/',
+  requirePermission('enquiries.view'),
   validate(enquiryListQuery, 'query'),
-  asyncHandler(async (_req, res) => {
-    const { items, pagination } = await service.listEnquiries(res.locals.query as EnquiryListQuery);
+  asyncHandler(async (req, res) => {
+    const { items, pagination } = await service.listEnquiries(req, res.locals.query as EnquiryListQuery);
     sendPaginated(res, items, pagination);
   }),
 );
 enquiriesAdminRouter.post(
   '/bulk-action',
+  requirePermission('enquiries.update', 'enquiries.delete'),
   validate(enquiryBulkSchema),
   asyncHandler(async (req, res) => {
     const count = await service.bulkAction(req, req.body.ids, req.body.action);
@@ -44,25 +47,29 @@ enquiriesAdminRouter.post(
 );
 enquiriesAdminRouter.get(
   '/:id',
+  requirePermission('enquiries.view'),
   validate(idParam, 'params'),
-  asyncHandler(async (_req, res) => sendSuccess(res, await service.getEnquiry(res.locals.params.id))),
+  asyncHandler(async (req, res) => sendSuccess(res, await service.getEnquiry(req, res.locals.params.id))),
 );
 enquiriesAdminRouter.patch(
   '/:id',
+  requirePermission('enquiries.update'),
   validate(idParam, 'params'),
   validate(enquiryUpdateSchema),
   asyncHandler(async (req, res) => sendSuccess(res, await service.setStatus(req, res.locals.params.id, req.body.status), 'Updated')),
 );
 enquiriesAdminRouter.post(
   '/:id/resend',
+  requirePermission('enquiries.update'),
   validate(idParam, 'params'),
-  asyncHandler(async (_req, res) => {
-    await service.resendEmail(res.locals.params.id);
+  asyncHandler(async (req, res) => {
+    await service.resendEmail(req, res.locals.params.id);
     sendSuccess(res, null, 'Email sent');
   }),
 );
 enquiriesAdminRouter.delete(
   '/:id',
+  requirePermission('enquiries.delete'),
   validate(idParam, 'params'),
   asyncHandler(async (req, res) => {
     await service.deleteEnquiry(req, res.locals.params.id);

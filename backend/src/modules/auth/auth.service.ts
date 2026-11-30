@@ -1,10 +1,11 @@
 import crypto from 'crypto';
-import type { Role } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import { logger } from '../../config/logger';
 import { AppError, HttpStatus } from '../../shared/errors/app-error';
 import { comparePassword, DUMMY_PASSWORD_HASH, hashPassword, randomToken, sha256 } from '../../shared/utils/hash';
 import { refreshExpiryDate, signAccessToken } from '../../shared/utils/tokens';
+import { accessForRole, roleSelect } from '../../shared/middleware/auth';
+import { accessToJson, type Scope } from '../../shared/permissions/catalogue';
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCK_MINUTES = 15;
@@ -13,8 +14,15 @@ export interface SessionUser {
   id: string;
   email: string;
   fullName: string;
-  role: Role;
+  role: { id: string; name: string; isSuperAdmin: boolean };
 }
+
+/** The signed-in user plus everything the admin UI needs to show/hide features. */
+export interface MeUser extends SessionUser {
+  permissions: Record<string, Scope>;
+}
+
+const withRole = { accessRole: { select: roleSelect } } as const;
 
 export interface IssuedSession {
   accessToken: string;
@@ -28,7 +36,7 @@ interface ClientMeta {
 }
 
 export async function login(email: string, password: string, meta: ClientMeta): Promise<IssuedSession> {
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await prisma.user.findUnique({ where: { email }, include: withRole });
 
   // Always run bcrypt so response time doesn't reveal whether the email exists.
   const passwordOk = await comparePassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
@@ -79,7 +87,7 @@ export async function login(email: string, password: string, meta: ClientMeta): 
       data: { userId: user.id, action: 'login', entity: 'user', entityId: user.id, ip: meta.ip },
     });
     return {
-      accessToken: signAccessToken({ sub: user.id, role: user.role, tv: user.tokenVersion }),
+      accessToken: signAccessToken({ sub: user.id, tv: user.tokenVersion }),
       refreshToken,
     };
   });
@@ -97,7 +105,7 @@ export async function refresh(rawToken: string | undefined, meta: ClientMeta): P
 
   const stored = await prisma.refreshToken.findUnique({
     where: { tokenHash: sha256(rawToken) },
-    include: { user: true },
+    include: { user: { include: withRole } },
   });
   if (!stored) throw expired();
 
@@ -136,7 +144,7 @@ export async function refresh(rawToken: string | undefined, meta: ClientMeta): P
   if (!rotated) throw expired();
 
   return {
-    accessToken: signAccessToken({ sub: stored.user.id, role: stored.user.role, tv: stored.user.tokenVersion }),
+    accessToken: signAccessToken({ sub: stored.user.id, tv: stored.user.tokenVersion }),
     refreshToken: next,
     user: toSessionUser(stored.user),
   };
@@ -152,10 +160,10 @@ export async function logout(rawToken: string | undefined, userId?: string): Pro
   ]);
 }
 
-export async function getMe(userId: string): Promise<SessionUser> {
-  const user = await prisma.user.findUnique({ where: { id: userId } });
+export async function getMe(userId: string): Promise<MeUser> {
+  const user = await prisma.user.findUnique({ where: { id: userId }, include: withRole });
   if (!user || !user.isActive) throw AppError.unauthorized();
-  return toSessionUser(user);
+  return { ...toSessionUser(user), permissions: accessToJson(accessForRole(user.accessRole)) };
 }
 
 /** Changing the password signs the user out everywhere else and issues a fresh session here. */
@@ -178,6 +186,7 @@ export async function changePassword(
     const updated = await tx.user.update({
       where: { id: user.id },
       data: { passwordHash, passwordChangedAt: new Date(), tokenVersion: { increment: 1 } },
+      include: withRole,
     });
     await tx.refreshToken.updateMany({ where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() } });
     const refreshToken = randomToken();
@@ -195,21 +204,94 @@ export async function changePassword(
       data: { userId: user.id, action: 'password_change', entity: 'user', entityId: user.id, ip: meta.ip },
     });
     return {
-      accessToken: signAccessToken({ sub: updated.id, role: updated.role, tv: updated.tokenVersion }),
+      accessToken: signAccessToken({ sub: updated.id, tv: updated.tokenVersion }),
       refreshToken,
       user: toSessionUser(updated),
     };
   });
 }
 
-/** Housekeeping: drop refresh tokens that expired more than a day ago. */
-export async function purgeExpiredRefreshTokens(): Promise<number> {
-  const { count } = await prisma.refreshToken.deleteMany({
-    where: { expiresAt: { lt: new Date(Date.now() - 24 * 3600 * 1000) } },
+// ── Invite / reset links ──────────────────────────────────────
+
+async function findUsableToken(rawToken: string) {
+  const token = await prisma.passwordToken.findUnique({
+    where: { tokenHash: sha256(rawToken) },
+    include: { user: { select: { id: true, email: true, fullName: true, isActive: true } } },
   });
-  return count;
+  if (!token || token.usedAt || token.expiresAt < new Date() || !token.user.isActive) {
+    throw AppError.badRequest('This link is invalid or has expired. Ask an administrator to send a new one.');
+  }
+  return token;
 }
 
-function toSessionUser(user: { id: string; email: string; fullName: string; role: Role }): SessionUser {
-  return { id: user.id, email: user.email, fullName: user.fullName, role: user.role };
+/** Shown on the set-password page before the user types anything. */
+export async function inspectPasswordToken(rawToken: string) {
+  const token = await findUsableToken(rawToken);
+  return { email: token.user.email, fullName: token.user.fullName, purpose: token.purpose };
+}
+
+/**
+ * Uses the link once: sets the password, signs the account out everywhere and invalidates every
+ * other outstanding link. The user then signs in normally.
+ */
+export async function setPasswordWithToken(rawToken: string, newPassword: string, meta: ClientMeta): Promise<void> {
+  const token = await findUsableToken(rawToken);
+  const passwordHash = await hashPassword(newPassword);
+
+  await prisma.$transaction(async (tx) => {
+    // Conditional claim: two simultaneous submits of the same link can't both succeed.
+    const { count } = await tx.passwordToken.updateMany({
+      where: { id: token.id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (count !== 1) throw AppError.badRequest('This link is invalid or has expired. Ask an administrator to send a new one.');
+
+    await tx.passwordToken.updateMany({ where: { userId: token.userId, usedAt: null }, data: { usedAt: new Date() } });
+    await tx.user.update({
+      where: { id: token.userId },
+      data: {
+        passwordHash,
+        passwordSet: true,
+        passwordChangedAt: new Date(),
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+        tokenVersion: { increment: 1 },
+      },
+    });
+    await tx.refreshToken.updateMany({ where: { userId: token.userId, revokedAt: null }, data: { revokedAt: new Date() } });
+    await tx.auditLog.create({
+      data: {
+        userId: token.userId,
+        action: token.purpose === 'INVITE' ? 'accept_invite' : 'password_reset',
+        entity: 'user',
+        entityId: token.userId,
+        summary: token.user.email,
+        ip: meta.ip,
+      },
+    });
+  });
+}
+
+/** Housekeeping: drop refresh tokens and password links that expired more than a day ago. */
+export async function purgeExpiredRefreshTokens(): Promise<number> {
+  const before = new Date(Date.now() - 24 * 3600 * 1000);
+  const [refresh, links] = await prisma.$transaction([
+    prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: before } } }),
+    prisma.passwordToken.deleteMany({ where: { expiresAt: { lt: before } } }),
+  ]);
+  return refresh.count + links.count;
+}
+
+function toSessionUser(user: {
+  id: string;
+  email: string;
+  fullName: string;
+  accessRole: { id: string; name: string; isSuperAdmin: boolean };
+}): SessionUser {
+  return {
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    role: { id: user.accessRole.id, name: user.accessRole.name, isSuperAdmin: user.accessRole.isSuperAdmin },
+  };
 }

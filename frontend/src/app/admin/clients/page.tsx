@@ -7,6 +7,7 @@ import { ApiError, adminApi, type UploadedMedia } from "@/lib/admin-api";
 import { cn } from "@/lib/utils";
 import ImageUploader, { previewUrl } from "@/components/admin/ImageUploader";
 import { SortableItem, SortableList } from "@/components/admin/Sortable";
+import { useAdmin } from "@/components/admin/AdminShell";
 import type { FieldErrors } from "@/components/admin/format";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, Field, IconButton, Input, LoadingBlock, Modal, PageHeader, Switch, Textarea } from "@/components/admin/ui";
 
@@ -133,6 +134,8 @@ function ClientModal({ open, editing, onClose, onSaved }: { open: boolean; editi
 }
 
 export default function ClientsAdminPage() {
+  const { can } = useAdmin();
+  const canCreate = can("clients.create"), canUpdate = can("clients.update"), canDelete = can("clients.delete");
   const [clients, setClients] = useState<Client[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -151,8 +154,8 @@ export default function ClientsAdminPage() {
 
   useEffect(() => {
     void load();
-    if (new URLSearchParams(window.location.search).get("new")) setModal({ open: true, editing: null });
-  }, [load]);
+    if (new URLSearchParams(window.location.search).get("new") && can("clients.create")) setModal({ open: true, editing: null });
+  }, [load, can]);
 
   const filtered = useMemo(() => {
     if (!clients) return [];
@@ -180,9 +183,11 @@ export default function ClientsAdminPage() {
         title="Clients"
         description="Schools shown on the Clients page and in the logo strips. Drag to change the order."
         actions={
-          <Button icon={<Plus className="w-4 h-4" />} onClick={() => setModal({ open: true, editing: null })}>
-            Add client
-          </Button>
+          canCreate ? (
+            <Button icon={<Plus className="w-4 h-4" />} onClick={() => setModal({ open: true, editing: null })}>
+              Add client
+            </Button>
+          ) : undefined
         }
       />
 
@@ -201,23 +206,23 @@ export default function ClientsAdminPage() {
           <EmptyState
             icon={<School className="w-6 h-6" />}
             title={clients.length === 0 ? "No clients yet" : "No clients match your search"}
-            action={clients.length === 0 ? <Button onClick={() => setModal({ open: true, editing: null })}>Add your first client</Button> : undefined}
+            action={clients.length === 0 && canCreate ? <Button onClick={() => setModal({ open: true, editing: null })}>Add your first client</Button> : undefined}
           />
         ) : (
-          <SortableList items={filtered} onReorder={reorder} disabled={query.trim() !== ""}>
+          <SortableList items={filtered} onReorder={reorder} disabled={query.trim() !== "" || !canUpdate}>
             <ul className="divide-y divide-slate-100">
               {filtered.map((c) => (
                 <SortableItem key={c.id} id={c.id}>
                   {({ handleProps, isDragging }) => (
                     <li className={cn("flex items-center gap-3 px-3 sm:px-4 py-3 bg-white", isDragging && "shadow-xl rounded-xl")}>
-                      <button
+                      {canUpdate && <button
                         {...handleProps}
                         disabled={query.trim() !== ""}
                         className="p-1.5 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none disabled:opacity-30 disabled:cursor-not-allowed"
                         aria-label={`Drag to reorder ${c.name}`}
                       >
                         <GripVertical className="w-4 h-4" />
-                      </button>
+                      </button>}
                       <div className="w-16 h-12 rounded-lg bg-slate-50 border border-slate-100 flex items-center justify-center overflow-hidden flex-shrink-0">
                         {c.logo ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -226,7 +231,7 @@ export default function ClientsAdminPage() {
                           <School className="w-5 h-5 text-slate-300" />
                         )}
                       </div>
-                      <button className="flex-1 min-w-0 text-left" onClick={() => setModal({ open: true, editing: c })}>
+                      <button className="flex-1 min-w-0 text-left disabled:cursor-default" disabled={!canUpdate} onClick={() => setModal({ open: true, editing: c })}>
                         <span className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-slate-800 truncate max-w-full">{c.name}</span>
                           {!c.isPublished && <Badge tone="amber">Hidden</Badge>}
@@ -246,12 +251,16 @@ export default function ClientsAdminPage() {
                           <ExternalLink className="w-4 h-4" />
                         </a>
                       )}
-                      <IconButton label={`Edit ${c.name}`} onClick={() => setModal({ open: true, editing: c })}>
-                        <Pencil className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton label={`Delete ${c.name}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(c)}>
-                        <Trash2 className="w-4 h-4" />
-                      </IconButton>
+                      {canUpdate && (
+                        <IconButton label={`Edit ${c.name}`} onClick={() => setModal({ open: true, editing: c })}>
+                          <Pencil className="w-4 h-4" />
+                        </IconButton>
+                      )}
+                      {canDelete && (
+                        <IconButton label={`Delete ${c.name}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(c)}>
+                          <Trash2 className="w-4 h-4" />
+                        </IconButton>
+                      )}
                     </li>
                   )}
                 </SortableItem>

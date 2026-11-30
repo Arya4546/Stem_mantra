@@ -1,8 +1,23 @@
 "use client";
 
 import * as Dialog from "@radix-ui/react-dialog";
-import { Loader2, X } from "lucide-react";
-import { forwardRef, useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
+import {
+  Children,
+  forwardRef,
+  isValidElement,
+  useId,
+  useMemo,
+  useState,
+  type ButtonHTMLAttributes,
+  type ChangeEvent,
+  type InputHTMLAttributes,
+  type ReactElement,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from "react";
 import { cn } from "@/lib/utils";
 
 // ── Buttons ──────────────────────────────────────────────────────────
@@ -119,16 +134,278 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   return <textarea ref={ref} rows={rows} className={cn(inputBase, "py-2.5 resize-y min-h-[44px] leading-relaxed", invalid ? "border-red-400" : "border-slate-200", className)} aria-invalid={invalid || undefined} {...rest} />;
 });
 
-export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSelectElement> & { invalid?: boolean }>(function Select(
-  { className, invalid, children, ...rest },
+// ── Select (styled dropdown) ─────────────────────────────────────────
+// Same API as a native <select> (value, onChange(e) with e.target.value, <option> children), so pages
+// don't change, but the popup is ours: the browser's native list can't be styled.
+
+interface OptionData {
+  value: string;
+  label: ReactNode;
+  text: string;
+  disabled: boolean;
+}
+
+function textOf(node: ReactNode): string {
+  if (node === null || node === undefined || typeof node === "boolean") return "";
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (isValidElement(node)) return textOf((node.props as { children?: ReactNode }).children);
+  return "";
+}
+
+function readOptions(children: ReactNode): OptionData[] {
+  const out: OptionData[] = [];
+  Children.toArray(children).forEach((child) => {
+    if (!isValidElement(child)) return;
+    const el = child as ReactElement<{ value?: string | number; children?: ReactNode; disabled?: boolean }>;
+    if (el.type === "option") {
+      const text = textOf(el.props.children);
+      out.push({ value: String(el.props.value ?? text), label: el.props.children, text, disabled: Boolean(el.props.disabled) });
+    } else if (el.props.children) {
+      out.push(...readOptions(el.props.children)); // fragments / optgroups
+    }
+  });
+  return out;
+}
+
+type SelectProps = Omit<SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value" | "size"> & {
+  value?: string;
+  onChange?: (e: ChangeEvent<HTMLSelectElement>) => void;
+  invalid?: boolean;
+  size?: "sm" | "md";
+};
+
+export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
+  { className, invalid, children, value = "", onChange, disabled, id, size = "md", "aria-label": ariaLabel, name },
   ref,
 ) {
+  const options = useMemo(() => readOptions(children), [children]);
+  const current = options.find((o) => o.value === value);
+  // A disabled "" option is a placeholder ("Choose a role…"): show it muted.
+  const placeholder = !current || (current.value === "" && current.disabled);
+  const [open, setOpen] = useState(false);
+
+  const choose = (v: string) => {
+    if (v === value) return;
+    const target = { value: v, name } as HTMLSelectElement;
+    onChange?.({ target, currentTarget: target } as ChangeEvent<HTMLSelectElement>);
+  };
+
   return (
-    <select ref={ref} className={cn(inputBase, "h-11 pr-8", invalid ? "border-red-400" : "border-slate-200", className)} {...rest}>
-      {children}
-    </select>
+    <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
+      <Menu.Trigger
+        ref={ref}
+        id={id}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-invalid={invalid || undefined}
+        className={cn(
+          inputBase,
+          "group flex items-center justify-between gap-2 text-left",
+          size === "sm" ? "h-8 px-2.5 text-xs rounded-lg" : "h-11",
+          invalid ? "border-red-400" : "border-slate-200 hover:border-slate-300",
+          "data-[state=open]:border-orange-400 data-[state=open]:ring-2 data-[state=open]:ring-orange-400/40",
+          className,
+        )}
+      >
+        <span className={cn("truncate", placeholder ? "text-slate-400" : "text-slate-900")}>{current?.label ?? "Select…"}</span>
+        <ChevronDown className={cn("flex-shrink-0 text-slate-400 transition-transform group-data-[state=open]:rotate-180 group-data-[state=open]:text-orange-500", size === "sm" ? "w-3.5 h-3.5" : "w-4 h-4")} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-[120] min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(24rem,calc(100vw-24px))] max-h-[min(20rem,var(--radix-dropdown-menu-content-available-height))] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl shadow-slate-900/10 data-[state=open]:animate-scale-in origin-[var(--radix-dropdown-menu-content-transform-origin)]"
+        >
+          <Menu.RadioGroup value={value} onValueChange={choose}>
+            {options.map((o) => (
+              <Menu.RadioItem
+                key={o.value}
+                value={o.value}
+                disabled={o.disabled}
+                textValue={o.text}
+                className={cn(
+                  "flex cursor-pointer select-none items-center justify-between gap-3 rounded-lg px-3 outline-none",
+                  size === "sm" ? "py-1.5 text-xs" : "py-2 text-sm",
+                  "text-slate-700 data-[highlighted]:bg-orange-50 data-[highlighted]:text-orange-700",
+                  "data-[state=checked]:font-semibold data-[state=checked]:text-orange-600",
+                  "data-[disabled]:cursor-not-allowed data-[disabled]:text-slate-300 data-[disabled]:bg-transparent",
+                )}
+              >
+                <span className="truncate">{o.label}</span>
+                <Menu.ItemIndicator>
+                  <Check className="w-4 h-4" />
+                </Menu.ItemIndicator>
+              </Menu.RadioItem>
+            ))}
+          </Menu.RadioGroup>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   );
 });
+
+// ── Date input (styled calendar) ─────────────────────────────────────
+// value / min / max are "YYYY-MM-DD" (local date) or "".
+
+const pad = (n: number) => String(n).padStart(2, "0");
+const toIso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fromIso = (v: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+};
+const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+const shortDate = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" });
+
+export function DateInput({
+  value,
+  onChange,
+  min,
+  max,
+  placeholder = "Any date",
+  className,
+  id,
+  "aria-label": ariaLabel,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  min?: string;
+  max?: string;
+  placeholder?: string;
+  className?: string;
+  id?: string;
+  "aria-label"?: string;
+}) {
+  const selected = fromIso(value);
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState(() => {
+    const d = selected ?? new Date();
+    return new Date(d.getFullYear(), d.getMonth(), 1);
+  });
+  const today = toIso(new Date());
+
+  const days = useMemo(() => {
+    const first = new Date(view.getFullYear(), view.getMonth(), 1);
+    const offset = (first.getDay() + 6) % 7; // Monday first
+    return Array.from({ length: 42 }, (_, i) => new Date(view.getFullYear(), view.getMonth(), 1 - offset + i));
+  }, [view]);
+
+  const outOfRange = (iso: string) => Boolean((min && iso < min) || (max && iso > max));
+  const pick = (iso: string) => {
+    onChange(iso);
+    setOpen(false);
+  };
+  const shift = (months: number) => setView((v) => new Date(v.getFullYear(), v.getMonth() + months, 1));
+
+  return (
+    <Menu.Root
+      open={open}
+      onOpenChange={(o) => {
+        if (o) {
+          const d = selected ?? fromIso(max ?? "") ?? new Date();
+          setView(new Date(d.getFullYear(), d.getMonth(), 1));
+        }
+        setOpen(o);
+      }}
+      modal={false}
+    >
+      <div className={cn("relative", className)}>
+        <Menu.Trigger
+          id={id}
+          aria-label={ariaLabel}
+          className={cn(
+            inputBase,
+            "group h-full min-h-[2.5rem] flex items-center gap-2 text-left border-slate-200 hover:border-slate-300",
+            value && "pr-9",
+            "data-[state=open]:border-orange-400 data-[state=open]:ring-2 data-[state=open]:ring-orange-400/40",
+          )}
+        >
+          <CalendarDays className="w-4 h-4 flex-shrink-0 text-slate-400 group-data-[state=open]:text-orange-500" />
+          <span className={cn("truncate", selected ? "text-slate-900" : "text-slate-400")}>{selected ? shortDate.format(selected) : placeholder}</span>
+        </Menu.Trigger>
+        {value && (
+          <button
+            type="button"
+            onClick={() => onChange("")}
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label={`Clear ${ariaLabel ?? "date"}`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
+      </div>
+      <Menu.Portal>
+        <Menu.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-[120] w-[18rem] rounded-2xl border border-slate-200 bg-white p-3 shadow-xl shadow-slate-900/10 data-[state=open]:animate-scale-in origin-[var(--radix-dropdown-menu-content-transform-origin)]"
+        >
+          <div className="flex items-center justify-between mb-2">
+            <button type="button" onClick={() => shift(-1)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100" aria-label="Previous month">
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="text-sm font-semibold text-slate-800">{monthLabel.format(view)}</span>
+            <button type="button" onClick={() => shift(1)} className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100" aria-label="Next month">
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-0.5 text-center">
+            {WEEKDAYS.map((d) => (
+              <span key={d} className="text-[11px] font-semibold uppercase text-slate-400 py-1">
+                {d}
+              </span>
+            ))}
+            {days.map((d) => {
+              const iso = toIso(d);
+              const inMonth = d.getMonth() === view.getMonth();
+              const isSelected = iso === value;
+              const disabled = outOfRange(iso);
+              return (
+                <button
+                  key={iso}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => pick(iso)}
+                  aria-label={shortDate.format(d)}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "h-9 rounded-lg text-sm tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-400",
+                    isSelected
+                      ? "bg-orange-500 text-white font-semibold shadow-sm shadow-orange-500/30"
+                      : disabled
+                        ? "text-slate-300 cursor-not-allowed"
+                        : inMonth
+                          ? "text-slate-700 hover:bg-orange-50 hover:text-orange-700"
+                          : "text-slate-400 hover:bg-slate-50",
+                    !isSelected && iso === today && "ring-1 ring-inset ring-orange-300 font-semibold",
+                  )}
+                >
+                  {d.getDate()}
+                </button>
+              );
+            })}
+          </div>
+          <div className="flex items-center justify-between mt-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={() => pick("")} className="text-xs font-semibold text-slate-500 hover:text-slate-800 px-2 py-1 rounded-md hover:bg-slate-100">
+              Clear
+            </button>
+            <button
+              type="button"
+              disabled={outOfRange(today)}
+              onClick={() => pick(today)}
+              className="text-xs font-semibold text-orange-600 hover:text-orange-700 px-2 py-1 rounded-md hover:bg-orange-50 disabled:text-slate-300 disabled:hover:bg-transparent"
+            >
+              Today
+            </button>
+          </div>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}
 
 export function Switch({
   checked,
@@ -282,7 +559,7 @@ export function Modal({
         <Dialog.Overlay className="fixed inset-0 z-[100] bg-slate-900/50 backdrop-blur-[2px] data-[state=open]:animate-fade-in" />
         <Dialog.Content
           className={cn(
-            "fixed z-[101] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-1.5rem)] max-h-[calc(100dvh-1.5rem)] flex flex-col bg-white rounded-2xl shadow-2xl focus:outline-none data-[state=open]:animate-scale-in",
+            "fixed z-[101] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[calc(100%-1.5rem)] max-h-[calc(100dvh-1.5rem)] flex flex-col bg-white rounded-2xl shadow-2xl focus:outline-none data-[state=open]:animate-scale-in origin-[var(--radix-dropdown-menu-content-transform-origin)]",
             widths[size],
           )}
           onInteractOutside={(e) => {

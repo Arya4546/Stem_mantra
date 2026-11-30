@@ -7,6 +7,7 @@ import { ApiError, adminApi, type UploadedMedia } from "@/lib/admin-api";
 import { cn } from "@/lib/utils";
 import ImageUploader, { previewUrl } from "@/components/admin/ImageUploader";
 import { SortableItem, SortableList } from "@/components/admin/Sortable";
+import { useAdmin } from "@/components/admin/AdminShell";
 import type { FieldErrors } from "@/components/admin/format";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, Field, IconButton, Input, LoadingBlock, Modal, PageHeader, Switch, Textarea } from "@/components/admin/ui";
 
@@ -147,6 +148,8 @@ function TestimonialModal({ open, editing, onClose, onSaved }: { open: boolean; 
 }
 
 export default function TestimonialsAdminPage() {
+  const { can } = useAdmin();
+  const canCreate = can("testimonials.create"), canUpdate = can("testimonials.update"), canDelete = can("testimonials.delete");
   const [items, setItems] = useState<Testimonial[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [modal, setModal] = useState<{ open: boolean; editing: Testimonial | null }>({ open: false, editing: null });
@@ -164,8 +167,8 @@ export default function TestimonialsAdminPage() {
 
   useEffect(() => {
     void load();
-    if (new URLSearchParams(window.location.search).get("new")) setModal({ open: true, editing: null });
-  }, [load]);
+    if (new URLSearchParams(window.location.search).get("new") && can("testimonials.create")) setModal({ open: true, editing: null });
+  }, [load, can]);
 
   const reorder = async (next: Testimonial[]) => {
     const previous = items;
@@ -187,9 +190,11 @@ export default function TestimonialsAdminPage() {
         title="Testimonials"
         description="What principals and educators say about STEMmantra. Drag to change the order of the slider."
         actions={
-          <Button icon={<Plus className="w-4 h-4" />} onClick={() => setModal({ open: true, editing: null })}>
-            Add testimonial
-          </Button>
+          canCreate ? (
+            <Button icon={<Plus className="w-4 h-4" />} onClick={() => setModal({ open: true, editing: null })}>
+              Add testimonial
+            </Button>
+          ) : undefined
         }
       />
 
@@ -199,20 +204,22 @@ export default function TestimonialsAdminPage() {
             icon={<MessageSquareQuote className="w-6 h-6" />}
             title="No testimonials yet"
             description="The testimonial sections stay hidden on the website until you add one."
-            action={<Button onClick={() => setModal({ open: true, editing: null })}>Add testimonial</Button>}
+            action={canCreate ? <Button onClick={() => setModal({ open: true, editing: null })}>Add testimonial</Button> : undefined}
           />
         ) : (
-          <SortableList items={items} onReorder={reorder}>
+          <SortableList items={items} onReorder={reorder} disabled={!canUpdate}>
             <ul className="divide-y divide-slate-100">
               {items.map((t) => (
                 <SortableItem key={t.id} id={t.id}>
                   {({ handleProps, isDragging }) => (
                     <li className={cn("flex items-start gap-3 px-3 sm:px-4 py-4 bg-white", isDragging && "shadow-xl rounded-xl")}>
-                      <button {...handleProps} className="mt-3 p-1.5 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none" aria-label={`Drag to reorder ${t.authorName}`}>
-                        <GripVertical className="w-4 h-4" />
-                      </button>
+                      {canUpdate && (
+                        <button {...handleProps} className="mt-3 p-1.5 text-slate-300 hover:text-slate-500 cursor-grab active:cursor-grabbing touch-none" aria-label={`Drag to reorder ${t.authorName}`}>
+                          <GripVertical className="w-4 h-4" />
+                        </button>
+                      )}
                       <Avatar t={t} />
-                      <button className="flex-1 min-w-0 text-left" onClick={() => setModal({ open: true, editing: t })}>
+                      <button className="flex-1 min-w-0 text-left disabled:cursor-default" disabled={!canUpdate} onClick={() => setModal({ open: true, editing: t })}>
                         <span className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-slate-800">{t.authorName}</span>
                           {!t.isPublished && <Badge tone="amber">Hidden</Badge>}
@@ -225,12 +232,16 @@ export default function TestimonialsAdminPage() {
                         )}
                         <span className="block text-sm text-slate-600 mt-1.5 line-clamp-2 break-words">“{t.content}”</span>
                       </button>
-                      <IconButton label={`Edit ${t.authorName}`} onClick={() => setModal({ open: true, editing: t })}>
-                        <Pencil className="w-4 h-4" />
-                      </IconButton>
-                      <IconButton label={`Delete ${t.authorName}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(t)}>
-                        <Trash2 className="w-4 h-4" />
-                      </IconButton>
+                      {canUpdate && (
+                        <IconButton label={`Edit ${t.authorName}`} onClick={() => setModal({ open: true, editing: t })}>
+                          <Pencil className="w-4 h-4" />
+                        </IconButton>
+                      )}
+                      {canDelete && (
+                        <IconButton label={`Delete ${t.authorName}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(t)}>
+                          <Trash2 className="w-4 h-4" />
+                        </IconButton>
+                      )}
                     </li>
                   )}
                 </SortableItem>

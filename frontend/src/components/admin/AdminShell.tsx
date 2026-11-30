@@ -8,7 +8,9 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ExternalLink,
   Images,
+  History,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -17,18 +19,22 @@ import {
   School,
   Settings,
   ShieldAlert,
+  Users,
   X,
 } from "lucide-react";
 import { ApiError, adminApi, apiRequest, refreshSession, setSessionExpiredHandler } from "@/lib/admin-api";
 import { cn } from "@/lib/utils";
 import { Button, LoadingBlock } from "./ui";
 
-export type AdminRole = "SUPER_ADMIN" | "ADMIN" | "EDITOR";
+/** all = everything; own = own blog posts; CONTACT / DEMO = one enquiry type. */
+export type Scope = "all" | "own" | "CONTACT" | "DEMO";
 export interface AdminUser {
   id: string;
   email: string;
   fullName: string;
-  role: AdminRole;
+  role: { id: string; name: string; isSuperAdmin: boolean };
+  /** "<module>.<action>" → scope. The server enforces these; the UI only hides what would be refused. */
+  permissions: Record<string, Scope>;
 }
 
 interface AdminContextValue {
@@ -36,6 +42,13 @@ interface AdminContextValue {
   setUser: (user: AdminUser) => void;
   badges: { newEnquiries: number };
   refreshBadges: () => void;
+  /** Does the user hold this permission (any scope)? */
+  can: (permission: string) => boolean;
+  /** The scope of a permission, or null. */
+  scope: (permission: string) => Scope | null;
+  /** Attribute check, same rule as the server: may I do this to a record owned by / of this type? */
+  allows: (permission: string, attrs?: { ownerId?: string | null; type?: string }) => boolean;
+  isSuperAdmin: boolean;
   canManageEnquiries: boolean;
 }
 
@@ -47,21 +60,45 @@ export function useAdmin(): AdminContextValue {
   return ctx;
 }
 
-const NAV = [
-  { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { href: "/admin/gallery", label: "Gallery", icon: Images },
-  { href: "/admin/clients", label: "Clients", icon: School },
-  { href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote },
-  { href: "/admin/blog", label: "Blog", icon: Newspaper },
-  { href: "/admin/enquiries", label: "Enquiries", icon: Inbox, adminOnly: true },
-  { href: "/admin/settings", label: "Settings", icon: Settings },
-] as const;
+type NavItem = {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  exact?: boolean;
+  /** Needed to see the page. Omitted = every signed-in admin. */
+  perm?: string;
+  superOnly?: boolean;
+  group?: "people";
+};
 
-const ROLE_LABEL: Record<AdminRole, string> = { SUPER_ADMIN: "Super admin", ADMIN: "Admin", EDITOR: "Editor" };
+const NAV: NavItem[] = [
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/admin/gallery", label: "Gallery", icon: Images, perm: "gallery.view" },
+  { href: "/admin/clients", label: "Clients", icon: School, perm: "clients.view" },
+  { href: "/admin/testimonials", label: "Testimonials", icon: MessageSquareQuote, perm: "testimonials.view" },
+  { href: "/admin/blog", label: "Blog", icon: Newspaper, perm: "blog.view" },
+  { href: "/admin/enquiries", label: "Enquiries", icon: Inbox, perm: "enquiries.view" },
+  { href: "/admin/users", label: "Users", icon: Users, perm: "users.view", group: "people" },
+  { href: "/admin/roles", label: "Roles & permissions", icon: KeyRound, perm: "roles.view", group: "people" },
+  { href: "/admin/audit", label: "Audit log", icon: History, superOnly: true, group: "people" },
+  { href: "/admin/settings", label: "Settings", icon: Settings },
+];
+
+function allowed(item: NavItem, user: AdminUser): boolean {
+  if (item.superOnly) return user.role.isSuperAdmin;
+  return !item.perm || user.role.isSuperAdmin || Boolean(user.permissions[item.perm]);
+}
+
+/** The nav item that owns a path (longest match), used to block pages the user can't open. */
+function navItemFor(pathname: string): NavItem | undefined {
+  return NAV.filter((i) => (i.exact ? pathname === i.href : pathname === i.href || pathname.startsWith(`${i.href}/`))).sort(
+    (a, b) => b.href.length - a.href.length,
+  )[0];
+}
 
 function Sidebar({ user, badges, onNavigate }: { user: AdminUser; badges: { newEnquiries: number }; onNavigate?: () => void }) {
   const pathname = usePathname() ?? "";
-  const canManageEnquiries = user.role !== "EDITOR";
+  const items = NAV.filter((item) => allowed(item, user));
   return (
     <div className="flex flex-col h-full">
       <div className="h-16 flex items-center px-5 border-b border-white/10">
@@ -73,13 +110,15 @@ function Sidebar({ user, badges, onNavigate }: { user: AdminUser; badges: { newE
         </Link>
       </div>
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1" aria-label="Admin">
-        {NAV.filter((item) => !("adminOnly" in item) || canManageEnquiries).map((item) => {
-          const active = "exact" in item && item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
+        {items.map((item, i) => {
+          const active = item.exact ? pathname === item.href : pathname === item.href || pathname.startsWith(`${item.href}/`);
           const Icon = item.icon;
           const badge = item.href === "/admin/enquiries" ? badges.newEnquiries : 0;
+          const firstOfGroup = item.group === "people" && items[i - 1]?.group !== "people";
           return (
+            <div key={item.href}>
+            {firstOfGroup && <p className="px-3 pt-5 pb-2 text-[11px] font-bold uppercase tracking-widest text-slate-500">Team</p>}
             <Link
-              key={item.href}
               href={item.href}
               onClick={onNavigate}
               aria-current={active ? "page" : undefined}
@@ -96,6 +135,7 @@ function Sidebar({ user, badges, onNavigate }: { user: AdminUser; badges: { newE
                 </span>
               )}
             </Link>
+            </div>
           );
         })}
       </nav>
@@ -157,7 +197,20 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     void loadUser();
   }, [loadUser]);
 
-  const canManageEnquiries = user ? user.role !== "EDITOR" : false;
+  const isSuperAdmin = Boolean(user?.role.isSuperAdmin);
+  const scope = useCallback((permission: string): Scope | null => (user ? user.permissions[permission] ?? null : null), [user]);
+  const can = useCallback((permission: string) => isSuperAdmin || scope(permission) !== null, [isSuperAdmin, scope]);
+  const allows = useCallback(
+    (permission: string, attrs: { ownerId?: string | null; type?: string } = {}) => {
+      const s = isSuperAdmin ? "all" : scope(permission);
+      if (!s) return false;
+      if (s === "all") return true;
+      if (s === "own") return attrs.ownerId != null && attrs.ownerId === user?.id;
+      return attrs.type === s;
+    },
+    [isSuperAdmin, scope, user?.id],
+  );
+  const canManageEnquiries = can("enquiries.view");
   const refreshBadges = useCallback(() => {
     if (!canManageEnquiries) return;
     adminApi
@@ -172,6 +225,19 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     const timer = setInterval(refreshBadges, 60_000);
     return () => clearInterval(timer);
   }, [status, refreshBadges]);
+
+  // Pick up role/permission changes made by an admin while this tab was open (the server already enforces them).
+  useEffect(() => {
+    if (status !== "ready") return;
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      apiRequest<{ user: AdminUser }>("/auth/me")
+        .then(({ data }) => setUser(data.user))
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [status]);
 
   useEffect(() => setMobileOpen(false), [pathname]);
 
@@ -199,10 +265,11 @@ export default function AdminShell({ children }: { children: ReactNode }) {
     );
   }
 
-  const restricted = pathname.startsWith("/admin/enquiries") && !canManageEnquiries;
+  const pageItem = navItemFor(pathname);
+  const restricted = pageItem ? !allowed(pageItem, user) : false;
 
   return (
-    <AdminContext.Provider value={{ user, setUser, badges, refreshBadges, canManageEnquiries }}>
+    <AdminContext.Provider value={{ user, setUser, badges, refreshBadges, can, scope, allows, isSuperAdmin, canManageEnquiries }}>
       <div className="min-h-[100dvh] bg-slate-100 text-slate-900">
         {/* Desktop sidebar */}
         <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 bg-slate-900 z-40">
@@ -236,7 +303,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
                   </span>
                   <span className="hidden sm:block text-left leading-tight">
                     <span className="block text-sm font-semibold text-slate-800 max-w-[180px] truncate">{user.fullName}</span>
-                    <span className="block text-xs text-slate-500">{ROLE_LABEL[user.role]}</span>
+                    <span className="block text-xs text-slate-500">{user.role.name}</span>
                   </span>
                 </button>
               </DropdownMenu.Trigger>
@@ -266,7 +333,8 @@ export default function AdminShell({ children }: { children: ReactNode }) {
             {restricted ? (
               <div className="flex flex-col items-center text-center py-24">
                 <ShieldAlert className="w-10 h-10 text-orange-500 mb-3" />
-                <p className="font-semibold">Only admins can view enquiries.</p>
+                <p className="font-semibold">You don&apos;t have access to this page.</p>
+                <p className="text-sm text-slate-500 mt-1">Ask a Super Admin if you need it.</p>
                 <Link href="/admin" className="text-sm text-orange-600 font-semibold mt-2 hover:underline">
                   Back to dashboard
                 </Link>

@@ -10,6 +10,7 @@ import { previewUrl } from "@/components/admin/ImageUploader";
 import { formatDate, formatDateTime, timeAgo } from "@/components/admin/format";
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorState, IconButton, Input, LoadingBlock, PageHeader, PaginationBar } from "@/components/admin/ui";
 import type { Pagination } from "@/types/site";
+import { useAdmin } from "@/components/admin/AdminShell";
 
 interface PostRow {
   id: string;
@@ -21,7 +22,7 @@ interface PostRow {
   readingMinutes: number;
   tags: string[];
   cover: UploadedMedia | null;
-  author: { fullName: string } | null;
+  author: { id: string; fullName: string } | null;
 }
 
 const TABS = [
@@ -31,6 +32,11 @@ const TABS = [
 ] as const;
 
 export default function BlogAdminPage() {
+  const { can, allows } = useAdmin();
+  const canCreate = can("blog.create");
+  // A live post can only be changed or deleted by someone who may also publish it.
+  const mayChange = (post: PostRow, perm: "blog.update" | "blog.delete") =>
+    allows(perm, { ownerId: post.author?.id }) && (post.status !== "PUBLISHED" || allows("blog.publish", { ownerId: post.author?.id }));
   const [status, setStatus] = useState<(typeof TABS)[number]["value"]>("all");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
@@ -69,9 +75,11 @@ export default function BlogAdminPage() {
         title="Blog"
         description="Articles published at stemmantra.com/blog."
         actions={
+          canCreate && (
           <Link href="/admin/blog/new">
             <Button icon={<Plus className="w-4 h-4" />}>New post</Button>
           </Link>
+          )
         }
       />
 
@@ -108,9 +116,11 @@ export default function BlogAdminPage() {
             description={search || status !== "all" ? undefined : "Share news, guides and success stories — great for SEO."}
             action={
               !search && status === "all" ? (
+                canCreate && (
                 <Link href="/admin/blog/new">
                   <Button>Write your first post</Button>
                 </Link>
+                )
               ) : undefined
             }
           />
@@ -144,12 +154,16 @@ export default function BlogAdminPage() {
                     <ExternalLink className="w-4 h-4" />
                   </a>
                 )}
-                <Link href={`/admin/blog/${post.id}`} className="inline-flex w-9 h-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${post.title}`}>
-                  <Pencil className="w-4 h-4" />
-                </Link>
-                <IconButton label={`Delete ${post.title}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(post)}>
-                  <Trash2 className="w-4 h-4" />
-                </IconButton>
+                {mayChange(post, "blog.update") && (
+                  <Link href={`/admin/blog/${post.id}`} className="inline-flex w-9 h-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800" aria-label={`Edit ${post.title}`}>
+                    <Pencil className="w-4 h-4" />
+                  </Link>
+                )}
+                {mayChange(post, "blog.delete") && (
+                  <IconButton label={`Delete ${post.title}`} className="hover:text-red-600 hover:bg-red-50" onClick={() => setDeleting(post)}>
+                    <Trash2 className="w-4 h-4" />
+                  </IconButton>
+                )}
               </li>
             ))}
           </ul>

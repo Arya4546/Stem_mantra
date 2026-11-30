@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import * as authService from './auth.service';
-import type { ChangePasswordInput, LoginInput } from './auth.validators';
+import type { ChangePasswordInput, LoginInput, SetPasswordInput } from './auth.validators';
 import { sendSuccess } from '../../shared/utils/response';
 import { clearAuthCookies, COOKIE, setAuthCookies } from '../../shared/utils/tokens';
 import { clientIp, userAgent } from '../../shared/utils/request-info';
@@ -41,4 +41,15 @@ export async function changePassword(req: Request, res: Response): Promise<void>
   const session = await authService.changePassword(req.user!.id, currentPassword, newPassword, meta(req));
   setAuthCookies(res, session.accessToken, session.refreshToken);
   sendSuccess(res, { user: session.user }, 'Password updated');
+}
+
+export async function inspectToken(req: Request, res: Response): Promise<void> {
+  sendSuccess(res, await authService.inspectPasswordToken((req.body as { token: string }).token));
+}
+
+export async function setPassword(req: Request, res: Response): Promise<void> {
+  const { token, password } = req.body as SetPasswordInput;
+  await authService.setPasswordWithToken(token, password, meta(req));
+  clearAuthCookies(res);
+  sendSuccess(res, null, 'Password saved. You can sign in now.');
 }

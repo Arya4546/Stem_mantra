@@ -141,6 +141,19 @@ Restore one database: `gunzip -c /var/backups/postgres/<db>_<date>.sql.gz | dock
 sh -c 'psql -U "$POSTGRES_USER" -d <db>'` (into an empty database). Set `RCLONE_REMOTE` for a copy
 off the server. Uploaded images are in B2, not in these dumps.
 
+## Admin users, roles and permissions
+
+- **Users** (`/admin/users`): invite people by email. They get a one-time link (expires in 72 h) to choose their own password. You can also resend an invite, send a reset link (expires in 2 h), sign someone out everywhere (this also clears a login lock), deactivate, or delete. If email can't be sent, a Super Admin sees the link to share by hand.
+- **Roles** (`/admin/roles`): a role is a set of permissions (`module.action`). Presets are Super Admin (locked, full access), Admin, Editor and Viewer. The Super Admin can create and edit roles. Edits apply on the next request; nobody needs to sign out.
+- **Attribute rules:** blog permissions can be limited to *own posts*. Enquiry permissions can be limited to *Contact* or *Demo*. Publishing, unpublishing, and editing or deleting a live post all need `blog.publish`.
+- **Audit log** (`/admin/audit`): Super Admin only. This can't be granted. It lists every sign-in and change, with who, when and from which IP.
+- **Safety rules (server-enforced):**
+  - Nobody can give out or manage more access than they have.
+  - Nobody can change their own role or account here.
+  - The last active Super Admin can't be removed.
+  - User and role changes are serialised with a database lock.
+- **Adding an admin endpoint:** every route in an admin router must start with `requirePermission(...)` (or `requireSuperAdmin` / `anySignedIn`). The server refuses to start if one doesn't. Permissions are listed in `backend/src/shared/permissions/catalogue.ts`.
+
 ## Notes
 
 - URLs have no trailing slash; old `/page/` links redirect permanently (308) to `/page`.

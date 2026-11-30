@@ -1,6 +1,5 @@
 import jwt from 'jsonwebtoken';
 import type { Response } from 'express';
-import type { Role } from '@prisma/client';
 import { env, isProd } from '../../config/env';
 import { AppError } from '../errors/app-error';
 
@@ -16,7 +15,6 @@ export const COOKIE = {
 
 export interface AccessTokenPayload {
   sub: string;
-  role: Role;
   /** token version — must match users.token_version */
   tv: number;
 }
@@ -36,7 +34,7 @@ export function refreshExpiryDate(): Date {
 }
 
 export function signAccessToken(payload: AccessTokenPayload): string {
-  return jwt.sign({ role: payload.role, tv: payload.tv }, env.JWT_ACCESS_SECRET, {
+  return jwt.sign({ tv: payload.tv }, env.JWT_ACCESS_SECRET, {
     subject: payload.sub,
     expiresIn: ACCESS_TTL_S,
     issuer: ISSUER,
@@ -53,7 +51,7 @@ export function verifyAccessToken(token: string): AccessTokenPayload {
       algorithms: ['HS256'],
     }) as jwt.JwtPayload;
     if (typeof decoded.sub !== 'string' || typeof decoded.tv !== 'number') throw new Error('bad payload');
-    return { sub: decoded.sub, role: decoded.role as Role, tv: decoded.tv };
+    return { sub: decoded.sub, tv: decoded.tv };
   } catch {
     throw AppError.unauthorized('Your session has expired. Please sign in again.');
   }
