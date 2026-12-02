@@ -53,11 +53,21 @@ const envSchema = z.object({
     .regex(/^[a-z0-9-]+$/, 'B2_PREFIX may only contain lowercase letters, digits and dashes')
     .default('website'),
 
-  /** S-One (HRMS + inventory) products API. Without a key the Products page is simply unavailable. */
-  S_ONE_API_KEY: z.string().trim().optional(),
-  S_ONE_API_URL: z.string().url().default('https://one.stemmantra.com/api/products.php'),
-  /** How often the catalogue is re-read from S-One (a full read takes about a minute). */
-  PRODUCTS_REFRESH_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+  /**
+   * Key S-One sends (X-API-Key header) when it pushes products to POST /api/integrations/products.
+   * Unset = the endpoint answers 503. Generate with: openssl rand -hex 32
+   */
+  PRODUCTS_INGEST_API_KEY: z
+    .string()
+    .trim()
+    .min(32, 'PRODUCTS_INGEST_API_KEY must be at least 32 characters (openssl rand -hex 32)')
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
+  /** Hosts product image URLs may be downloaded from (comma separated). Base64 data URLs always work. */
+  PRODUCTS_IMAGE_HOSTS: z
+    .string()
+    .default('one.stemmantra.com')
+    .transform((v) => v.split(',').map((h) => h.trim().toLowerCase()).filter(Boolean)),
   /** Show selling price + GST on the public Products page. */
   PRODUCTS_SHOW_PRICE: boolish.default(true),
 

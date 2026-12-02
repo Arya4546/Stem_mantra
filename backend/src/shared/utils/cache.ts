@@ -36,4 +36,5 @@ export const CacheKeys = {
   clients: 'clients:',
   testimonials: 'testimonials:',
   blog: 'blog:',
+  products: 'products:',
 } as const;

@@ -4,7 +4,7 @@ import { prisma, type Tx } from '../../database/prisma';
 import { env } from '../../config/env';
 import { logger } from '../../config/logger';
 import { b2, mediaUrlForKey } from '../../shared/utils/b2-storage';
-import { processImage, type UploadPurpose } from '../../shared/utils/image-processor';
+import { processImage, type ImagePurpose } from '../../shared/utils/image-processor';
 
 export interface MediaDto {
   id: string;
@@ -43,8 +43,9 @@ export function toMediaDto(asset: Pick<MediaAsset, keyof typeof mediaSelect> | n
 export async function createUploadedAsset(params: {
   buffer: Buffer;
   originalName: string;
-  purpose: UploadPurpose;
-  userId: string;
+  purpose: ImagePurpose;
+  /** null for images that arrive through an integration */
+  userId: string | null;
 }): Promise<MediaDto> {
   const image = await processImage(params.buffer, params.purpose);
 
@@ -106,6 +107,7 @@ export async function releaseAssets(tx: Tx, assetIds: Array<string | null | unde
       clientLogos: { none: {} },
       testimonials: { none: {} },
       blogCovers: { none: {} },
+      productImages: { none: {} },
     },
     select: { id: true, key: true, thumbKey: true, url: true, storage: true },
   });
@@ -143,6 +145,7 @@ export async function cleanupOrphanMedia(): Promise<number> {
       clientLogos: { none: {} },
       testimonials: { none: {} },
       blogCovers: { none: {} },
+      productImages: { none: {} },
     },
     select: { id: true },
     take: 200,

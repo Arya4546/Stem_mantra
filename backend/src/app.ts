@@ -21,7 +21,7 @@ import { clientsAdminRouter, clientsPublicRouter } from './modules/clients/clien
 import { testimonialsAdminRouter, testimonialsPublicRouter } from './modules/testimonials/testimonials.routes';
 import { blogAdminRouter, blogPublicRouter } from './modules/blog/blog.routes';
 import { enquiriesAdminRouter, enquiriesPublicRouter } from './modules/enquiries/enquiries.routes';
-import { productsPublicRouter } from './modules/products/products.routes';
+import { productsIntegrationRouter, productsPublicRouter } from './modules/products/products.routes';
 import { usersAdminRouter } from './modules/users/users.routes';
 import { rolesAdminRouter } from './modules/roles/roles.routes';
 import { auditAdminRouter } from './modules/audit/audit.routes';
@@ -59,6 +59,9 @@ export function createApp(next?: NextIntegration): express.Application {
   });
   api.use(requestLogger);
   api.use(globalLimiter);
+  // Server-to-server (S-One pushes products, API key auth). Mounted before the 1 MB JSON parser
+  // because it reads larger bodies (base64 images) itself, and only after the key was checked.
+  api.use('/integrations/products', noStore, productsIntegrationRouter);
   api.use(express.json({ limit: '1mb' }));
   api.use(sameOriginOnly);
 

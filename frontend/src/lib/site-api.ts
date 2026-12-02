@@ -86,7 +86,7 @@ export const siteApi = {
       throw err;
     }
   },
-  /** Products come from the S-One inventory (cached by the backend). Throws while the catalogue is still loading. */
+  /** Products are stored in our database (pushed by S-One). */
   async products(params: { q?: string; category?: string; sort?: ProductSort; page?: number; limit?: number } = {}) {
     const qs = new URLSearchParams();
     if (params.q) qs.set("q", params.q);

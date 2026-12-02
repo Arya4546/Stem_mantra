@@ -196,6 +196,7 @@ model MediaAsset {
   clientLogos   Client[]
   testimonials  Testimonial[]
   blogCovers    BlogPost[]
+  productImages ProductImage[]
 
   @@index([createdAt])
   @@map("media_assets")
@@ -344,6 +345,48 @@ model Enquiry {
   @@index([status, createdAt])
   @@index([createdAt])
   @@map("enquiries")
+}
+
+// ============================================================
+// PRODUCTS (pushed by S-One through POST /api/integrations/products)
+// ============================================================
+
+model Product {
+  /// The id the product has in S-One (also used in public links: /products?p=<id>)
+  id          String   @id @db.VarChar(64)
+  name        String   @db.VarChar(300)
+  sku         String?  @db.VarChar(120)
+  category    String   @default("Other") @db.VarChar(120)
+  brand       String?  @db.VarChar(120)
+  description String?
+  unit        String?  @db.VarChar(40)
+  /// Selling price in INR
+  price       Decimal? @db.Decimal(12, 2)
+  gstPercent  Decimal? @map("gst_percent") @db.Decimal(5, 2)
+  imageCount  Int      @default(0) @map("image_count")
+  /// SHA-1 of the image sources last received; unchanged images are not processed again
+  imagesHash  String?  @map("images_hash") @db.VarChar(40)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  images ProductImage[]
+
+  @@index([category])
+  @@index([name])
+  @@map("products")
+}
+
+model ProductImage {
+  id        String @id @default(uuid())
+  productId String @map("product_id") @db.VarChar(64)
+  mediaId   String @unique @map("media_id")
+  position  Int
+
+  product Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  media   MediaAsset @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, position])
+  @@map("product_images")
 }
 
 // ============================================================

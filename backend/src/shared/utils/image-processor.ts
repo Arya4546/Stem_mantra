@@ -7,13 +7,16 @@ sharp.concurrency(2);
 
 export const UPLOAD_PURPOSES = ['gallery', 'client-logo', 'testimonial', 'blog-cover', 'blog-inline'] as const;
 export type UploadPurpose = (typeof UPLOAD_PURPOSES)[number];
+/** Upload purposes plus images that arrive through integrations (not uploadable from the admin). */
+export type ImagePurpose = UploadPurpose | 'product';
 
-const MAX_DIMENSION: Record<UploadPurpose, number> = {
+const MAX_DIMENSION: Record<ImagePurpose, number> = {
   gallery: 2000,
   'blog-cover': 1920,
   'blog-inline': 1600,
   'client-logo': 800,
   testimonial: 600,
+  product: 1100,
 };
 
 const ACCEPTED_FORMATS = new Set(['jpeg', 'png', 'webp', 'avif', 'gif', 'svg', 'heif', 'tiff']);
@@ -33,7 +36,7 @@ export interface ProcessedImage {
  * (EXIF/GPS), resizes and re-encodes to WebP. Re-encoding also neutralises any payload hidden in
  * the original file (SVGs are rasterised, so no script can survive).
  */
-export async function processImage(input: Buffer, purpose: UploadPurpose): Promise<ProcessedImage> {
+export async function processImage(input: Buffer, purpose: ImagePurpose): Promise<ProcessedImage> {
   let meta: sharp.Metadata;
   try {
     meta = await sharp(input, { failOn: 'error', limitInputPixels: 80_000_000 }).metadata();

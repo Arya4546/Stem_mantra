@@ -78,7 +78,7 @@ export interface Pagination {
   totalPages: number;
 }
 
-/** A product from the S-One inventory, as exposed by /api/public/products. */
+/** A product (pushed by S-One into our database), as exposed by /api/public/products. */
 export interface ProductItem {
   id: string;
   name: string;

@@ -5,14 +5,14 @@
 # Two colours, blue (port 3002) and green (port 3012). nginx points at one of them (the port in
 # /etc/nginx/snippets/stemmantra-upstream.conf is the source of truth). A deploy:
 #   1. starts the OTHER colour with the new image          (visitors still hit the old one)
-#   2. waits until it is healthy, serves pages, and has loaded the S-One catalogue
+#   2. waits until it is healthy and serves pages
 #   3. points nginx at it and reloads nginx                 (graceful: no dropped requests)
 #   4. checks the site through nginx; if that fails, switches back
 #   5. waits a few seconds, then stops the old colour
 # If anything fails before step 3 the old copy simply keeps running and the deploy fails.
 #
 # Settings for tests (all optional): NGINX_SNIPPET, NGINX_TEST, NGINX_RELOAD, PUBLIC_CHECK_URL,
-# DRAIN_SECONDS, PRODUCTS_WAIT_SECONDS, DEPLOY_PULL=0
+# DRAIN_SECONDS, DEPLOY_PULL=0
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,7 +23,6 @@ NGINX_TEST="${NGINX_TEST:-nginx -t}"
 NGINX_RELOAD="${NGINX_RELOAD:-systemctl reload nginx}"
 PUBLIC_CHECK_URL="${PUBLIC_CHECK_URL-https://www.stemmantra.com/api/health}"
 DRAIN_SECONDS="${DRAIN_SECONDS:-20}"
-PRODUCTS_WAIT_SECONDS="${PRODUCTS_WAIT_SECONDS:-90}"
 DEPLOY_PULL="${DEPLOY_PULL:-1}"
 IMAGE_REPO="ghcr.io/arya4546/stem_mantra"
 LEGACY=stemmantra_site          # the single container used before blue/green existed
@@ -95,19 +94,6 @@ for path in / /products; do
   done
   [ "$ok" = 1 ] || abort_new "GET ${path} failed on the new version."
 done
-
-# The S-One catalogue loads in the background (about a minute). Waiting here means visitors never see
-# an empty Products page after the switch. If S-One is down, deploy anyway: it is not our outage.
-if grep -qE '^S_ONE_API_KEY=.+' .env; then
-  say "Waiting for the product catalogue (up to ${PRODUCTS_WAIT_SECONDS}s)…"
-  loaded=0
-  for _ in $(seq 1 $((PRODUCTS_WAIT_SECONDS / 3))); do
-    if body="$(curl -fsS --max-time 10 "http://127.0.0.1:${new_port}/api/public/products/categories" 2>/dev/null)" \
-       && printf '%s' "$body" | grep -q '"complete":true'; then loaded=1; break; fi
-    sleep 3
-  done
-  if [ "$loaded" = 1 ]; then say "Catalogue loaded."; else say "⚠ Catalogue not fully loaded yet; continuing (it keeps loading in the background)."; fi
-fi
 
 new_instance="$(curl -fsS --max-time 10 "http://127.0.0.1:${new_port}/api/health" | sed -nE 's/.*"instance":"([^"]+)".*/\1/p')"
 [ -n "$new_instance" ] || abort_new "The new version did not report its instance id on /api/health."

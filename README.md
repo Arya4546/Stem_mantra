@@ -65,14 +65,14 @@ one is not healthy).
 
 On every start the container runs `prisma migrate deploy` (which creates the `stemmantra_site`
 database the first time), then ensures the super admin exists. On the first start it also
-imports the photos, clients and testimonials that were on the static site. The S-One product
-catalogue is loaded in the background (about a minute) and refreshed every 15 minutes.
+imports the photos, clients and testimonials that were on the static site. Products are stored in
+the database and pushed by S-One (see "Products" below).
 
 ### Zero-downtime deploys (blue/green)
 
 Two copies of the site exist, **blue** (port 3002) and **green** (port 3012). nginx points at one of
 them through `/etc/nginx/snippets/stemmantra-upstream.conf`. A deploy starts the idle colour with
-the new image, waits until it is healthy, serves pages and has loaded the product catalogue, points
+the new image, waits until it is healthy and serves pages, points
 nginx at it (`nginx -s reload` keeps serving in-flight requests), checks the site through nginx and
 only then stops the old colour. If any check fails, the old version keeps serving and the deploy
 fails with the logs. The extra memory (about one more container) is needed only for a minute or two.
@@ -153,6 +153,39 @@ off the server. Uploaded images are in B2, not in these dumps.
   - The last active Super Admin can't be removed.
   - User and role changes are serialised with a database lock.
 - **Adding an admin endpoint:** every route in an admin router must start with `requirePermission(...)` (or `requireSuperAdmin` / `anySignedIn`). The server refuses to start if one doesn't. Permissions are listed in `backend/src/shared/permissions/catalogue.ts`.
+
+## Products (pushed by S-One)
+
+The public `/products` page reads the `products` and `product_images` tables. The website no longer
+calls the S-One API: S-One sends changes to us.
+
+Set `PRODUCTS_INGEST_API_KEY` (`openssl rand -hex 32`) in `/opt/stemmantra-site/.env`, redeploy, and give the
+key to the S-One team. Every request needs the header `X-API-Key: <key>`.
+
+| Request | Body | Effect |
+| --- | --- | --- |
+| `POST /api/integrations/products` | `{ "products": [ … ] }` (max 50) or one product object | Creates or updates by `id` |
+| `POST /api/integrations/products/delete` | `{ "ids": ["12", "13"] }` | Deletes those products |
+| `DELETE /api/integrations/products/:id` | | Deletes one product |
+
+A product has the same fields as S-One's products API: `id` (required, letters/digits/`-`/`_`),
+`name` (required), `sku`, `category`, `brand`, `description`, `unit`, `sellingPrice`, `gstPercent`, `images`.
+`images` holds up to 3 base64 data URLs (`data:image/jpeg;base64,…`) or https URLs on `PRODUCTS_IMAGE_HOSTS`.
+Leave `images` out to keep the stored images; `[]` removes them. Images are converted to WebP and
+stored in B2. An unchanged image list is not processed again, so re-sending the full catalogue is cheap.
+With images, send about 10 products per request (the body limit is 19 MB).
+
+The response lists each product as `created`, `updated`, `unchanged` or `failed` (with the reason).
+It is HTTP 200 unless no product could be saved (422). Every push is recorded in the audit log.
+
+```bash
+curl -X POST https://www.stemmantra.com/api/integrations/products \
+  -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -d '{"products":[{"id":"101","name":"Arduino Uno R3","category":"Boards","sellingPrice":650,"gstPercent":18}]}'
+```
+
+To load a saved S-One response (JSON file) once: `npm run products:import -- file.json` locally, or on the VPS
+`docker cp file.json <container>:/tmp/p.json && docker exec <container> node dist/scripts/import-products.js /tmp/p.json`.
 
 ## Notes
 
