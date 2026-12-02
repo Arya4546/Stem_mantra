@@ -31,13 +31,22 @@ async function main(): Promise<void> {
   console.log(`Importing ${items.length} products from ${file}…`);
 
   const totals = { created: 0, updated: 0, unchanged: 0, failed: 0 };
+  let imageProblems = 0;
   for (let i = 0; i < items.length; i += CHUNK) {
     const summary = await ingestProducts(items.slice(i, i + CHUNK));
     for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += summary[k];
-    for (const r of summary.results) if (r.errors) console.warn(`  ${r.id ?? '?'} (${r.status}): ${r.errors.join('; ')}`);
+    for (const r of summary.results) {
+      if (!r.errors) continue;
+      if (r.status !== 'failed') imageProblems++;
+      console.warn(`  ${r.id ?? '?'} (${r.status}): ${r.errors.join('; ')}`);
+    }
     console.log(`  ${Math.min(i + CHUNK, items.length)}/${items.length}`);
   }
   console.log(`Done: ${totals.created} created, ${totals.updated} updated, ${totals.unchanged} unchanged, ${totals.failed} failed`);
+  if (imageProblems > 0 || totals.failed > 0) {
+    console.warn(`⚠ ${imageProblems} product(s) have image problems and ${totals.failed} were rejected (see above). Run the same command again: finished products are skipped and only the problem ones are retried.`);
+    process.exitCode = 4;
+  }
   await prisma.auditLog.create({
     data: {
       action: 'import',
